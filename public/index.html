@@ -359,6 +359,23 @@
 			</p>
 		</footer>
 
+		<dialog id="task-viewer" class="task-viewer" aria-label="Prep task">
+			<div class="tv-panel">
+				<button class="tv-close" type="button" aria-label="Close">×</button>
+				<button class="tv-prev" type="button" aria-label="Previous task">‹</button>
+				<figure class="tv-figure">
+					<img class="tv-img" alt="" width="720" height="540" />
+					<figcaption>
+						<span class="tv-count"></span>
+						<h3 class="tv-title"></h3>
+						<p class="tv-text"></p>
+					</figcaption>
+				</figure>
+				<button class="tv-next" type="button" aria-label="Next task">›</button>
+			</div>
+		</dialog>
+
 		<script type="module" src="/app.js"></script>
+		<script type="module" src="/tasks.js"></script>
 	</body>
 </html>

@@ -765,6 +765,136 @@ h1 {
 	margin: 0 16px;
 }
 
+/* Task lightbox (desktop only) */
+@media (min-width: 861px) {
+	.task-grid li {
+		cursor: zoom-in;
+		transition:
+			transform 0.15s,
+			box-shadow 0.15s;
+	}
+
+	.task-grid li:hover {
+		transform: translateY(-2px);
+		box-shadow: 0 14px 30px -18px rgba(60, 40, 20, 0.35);
+	}
+}
+
+.task-viewer {
+	border: 0;
+	padding: 0;
+	background: none;
+	max-width: min(1040px, calc(100vw - 48px));
+	width: 100%;
+	overflow: visible;
+}
+
+.task-viewer::backdrop {
+	background: rgba(31, 27, 23, 0.72);
+	backdrop-filter: blur(3px);
+}
+
+.task-viewer[open] {
+	animation: tv-in 0.18s ease-out;
+}
+
+@keyframes tv-in {
+	from {
+		opacity: 0;
+		transform: scale(0.98);
+	}
+}
+
+.tv-panel {
+	position: relative;
+	display: grid;
+	grid-template-columns: 56px minmax(0, 1fr) 56px;
+	align-items: center;
+	gap: 12px;
+}
+
+.tv-figure {
+	margin: 0;
+	background: var(--card);
+	border-radius: 20px;
+	overflow: hidden;
+	box-shadow: 0 30px 70px -20px rgba(0, 0, 0, 0.5);
+}
+
+.tv-img {
+	display: block;
+	width: 100%;
+	height: auto;
+	max-height: calc(100vh - 260px);
+	object-fit: contain;
+	background: var(--paper);
+}
+
+.tv-figure figcaption {
+	padding: 18px 24px 22px;
+}
+
+.tv-count {
+	display: block;
+	color: var(--ember);
+	font-size: 13px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+}
+
+.tv-title {
+	font-family: var(--serif);
+	font-size: 26px;
+	font-weight: 600;
+	margin: 2px 0 6px;
+}
+
+.tv-text {
+	color: var(--muted);
+	font-size: 17px;
+	margin: 0;
+	max-width: 60ch;
+}
+
+.tv-prev,
+.tv-next,
+.tv-close {
+	display: grid;
+	place-items: center;
+	border: 0;
+	border-radius: 50%;
+	background: rgba(255, 255, 255, 0.92);
+	color: var(--ink);
+	cursor: pointer;
+	font: inherit;
+	line-height: 1;
+}
+
+.tv-prev,
+.tv-next {
+	width: 52px;
+	height: 52px;
+	font-size: 34px;
+	padding-bottom: 4px;
+}
+
+.tv-prev:hover,
+.tv-next:hover,
+.tv-close:hover {
+	background: #fff;
+}
+
+.tv-close {
+	position: absolute;
+	top: -14px;
+	right: 52px;
+	z-index: 1;
+	width: 40px;
+	height: 40px;
+	font-size: 26px;
+	box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
 /* Try it */
 .try {
 	display: grid;
