@@ -12,10 +12,13 @@ async function setupTextButton() {
 		const { linqNumber } = await (await fetch("/api/config")).json();
 		if (!linqNumber) return;
 		const cta = document.querySelector("#sms-cta");
+		const pretty = linqNumber.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, "($1) $2-$3");
 		cta.href = `sms:${linqNumber}?&body=START`;
+		cta.textContent = `Text START to ${pretty}`;
 		cta.classList.remove("is-pending");
 		cta.removeAttribute("aria-disabled");
-		document.querySelector("#sms-note").textContent = "Opens Messages with START ready to send.";
+		document.querySelector("#sms-note").textContent =
+			"Opens Messages with START ready to send. Reply STOP anytime.";
 	} catch {
 		// Leave the button in its "coming soon" state.
 	}
