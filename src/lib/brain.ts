@@ -13,7 +13,20 @@ import {
 	taskStatuses,
 	type User,
 } from "./db.ts";
-import { fireAlertsAt, findZip, shortTime, zipToPlace, type FireAlert } from "./fireWeather.ts";
+import {
+	fireAlertsAt,
+	findZip,
+	outlook24h,
+	pointInfo,
+	redFlagHistory,
+	shortTime,
+	zipToPlace,
+	type FireAlert,
+	type FireLevel,
+	type Outlook,
+	type Place,
+	type RedFlagHistory,
+} from "./fireWeather.ts";
 import { chat, type NebiusConfig, type Telemetry } from "./nebius.ts";
 import { redact } from "./privacy.ts";
 import {
@@ -164,9 +177,80 @@ async function onZip(ctx: BrainContext, user: User, text: string, turn: Turn) {
 	const updated: User = { ...user, ...place, place: place.name, state: "onboarding" };
 	await saveUser(ctx.db, updated);
 
-	turn.say(`Got it: ${place.name}. ${await statusLine(place.lat, place.lon)}`);
+	turn.say(...(await signupSnapshot(place)));
 	const q = nextQuestion(updated.profile);
-	turn.say(`4 quick questions so I can tailor your prep list to your home. ${q?.text ?? ""}`);
+	turn.say(
+		`The biggest win for most homes is the first 5 feet around the walls, but every home is different. 4 quick questions so I can pick your first task. ${q?.text ?? ""}`,
+	);
+}
+
+const LEVEL_LINE: Record<FireLevel, string> = {
+	low: "Fire weather looks low right now.",
+	elevated: "That's elevated fire weather: dry enough for a spark to spread.",
+	critical:
+		"That's close to Red Flag conditions: very dry and windy. Skip anything that sparks today.",
+};
+
+function settled<T>(r: PromiseSettledResult<T>, what: string): T | null {
+	if (r.status === "fulfilled") return r.value;
+	console.error(`${what} failed`, r.reason);
+	return null;
+}
+
+/**
+ * Right after the ZIP: today's fire weather, warnings now, and how often warnings come, so a
+ * new subscriber sees what Lookout does without waiting for a fire. Each piece is optional.
+ */
+export async function signupSnapshot(place: Place): Promise<string[]> {
+	const [alertsR, pointR] = await Promise.allSettled([
+		fireAlertsAt(place.lat, place.lon),
+		pointInfo(place.lat, place.lon),
+	]);
+	const alerts = settled(alertsR, "alert lookup");
+	const point = settled(pointR, "NWS point lookup");
+	let outlook: Outlook | null = null;
+	let history: RedFlagHistory | null = null;
+	if (point) {
+		const [o, h] = await Promise.allSettled([
+			outlook24h(point.gridUrl),
+			point.fireZone
+				? redFlagHistory(point.fireZone, point.timeZone)
+				: Promise.reject(new Error("no fire zone")),
+		]);
+		outlook = settled(o, "forecast");
+		history = settled(h, "warning history");
+	}
+
+	const town = place.name.split(",")[0] ?? place.name;
+	const first = [`🐾 ${place.name} is set.`];
+	if (outlook) {
+		first.push(
+			`Next 24 hours: up to ${outlook.maxTempF}°F, humidity down to ${outlook.minHumidity}%, gusts to ${outlook.maxGustMph} mph. ${LEVEL_LINE[outlook.level]}`,
+		);
+	}
+	if (alerts?.length) first.push(alertLine(alerts));
+	else if (alerts)
+		first.push("No fire weather warnings right now. I'll text you the moment there is one.");
+	else
+		first.push("I'll keep checking the National Weather Service and text you if a warning comes.");
+
+	const second: string[] = [];
+	if (history && history.days > 0) {
+		const months = history.topMonths.length ? `, mostly in ${history.topMonths.join(" and ")}` : "";
+		second.push(
+			`In the past year your area had ${history.days} Red Flag Warning day${history.days === 1 ? "" : "s"}${months}.`,
+		);
+	} else if (history) {
+		second.push(
+			"Your area had no Red Flag Warnings in the past year. Good news, but a dry, windy week can change that fast.",
+		);
+	}
+	if (!alerts?.length) {
+		second.push(
+			`When one comes, you'll get a text like this example:\n\n🔥 Red Flag Warning for ${town} until Thu 6 PM. Today: don't mow or use anything that sparks, bring in doormats and patio cushions, and keep your phone charged.`,
+		);
+	}
+	return [first.join(" "), ...(second.length ? [second.join(" ")] : [])];
 }
 
 async function onAnswer(ctx: BrainContext, user: User, text: string, turn: Turn) {

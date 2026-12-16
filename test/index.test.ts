@@ -2,6 +2,7 @@ import "./offline.ts";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { keywordProfile } from "../src/lib/profile.ts";
+import { fireLevel } from "../src/lib/fireWeather.ts";
 import { ipBucket, redact } from "../src/lib/privacy.ts";
 import { rankTasks } from "../src/lib/tasks.ts";
 import { signSession, verifySession } from "../src/lib/turnstile.ts";
@@ -147,14 +148,14 @@ describe("linq webhook", () => {
 		await deliver(linqEvent(from, "START"));
 		await outgoingFor(from, 1);
 		await deliver(linqEvent(from, "95814"));
-		await outgoingFor(from, 3);
+		await outgoingFor(from, 4);
 		// YES without a DELETE first does not erase anything.
 		await deliver(linqEvent(from, "yes"));
-		await outgoingFor(from, 4);
+		await outgoingFor(from, 5);
 		expect(await count("SELECT COUNT(*) AS n FROM users WHERE id = ?")).toBe(1);
 
 		await deliver(linqEvent(from, "DELETE"));
-		expect((await outgoingFor(from, 5)).at(-1)).toContain("Reply YES");
+		expect((await outgoingFor(from, 6)).at(-1)).toContain("Reply YES");
 		await deliver(linqEvent(from, "Yes!"));
 		for (let i = 0; i < 50 && (await count("SELECT COUNT(*) AS n FROM users WHERE id = ?")); i++) {
 			await new Promise((r) => setTimeout(r, 50));
@@ -167,6 +168,21 @@ describe("linq webhook", () => {
 		]) {
 			expect(await count(`SELECT COUNT(*) AS n FROM ${t} = ?`)).toBe(0);
 		}
+	});
+
+	it("shows today's fire weather, warning history and an example right after the ZIP", async () => {
+		const from = "+15550007777";
+		await deliver(linqEvent(from, "START"));
+		await outgoingFor(from, 1);
+		await deliver(linqEvent(from, "95814"));
+		const [, snapshot, history, questions] = await outgoingFor(from, 4);
+		expect(snapshot).toContain("Sacramento, CA is set");
+		expect(snapshot).toContain("up to 95°F, humidity down to 12%, gusts to 28 mph");
+		expect(snapshot).toContain("close to Red Flag conditions");
+		expect(history).toContain("3 Red Flag Warning days, mostly in September and October");
+		expect(history).toContain("example");
+		expect(questions).toContain("first 5 feet");
+		expect(questions).toContain("roof");
 	});
 
 	it("keeps iMessage conversations out of the public mirror", async () => {
@@ -268,6 +284,13 @@ describe("ip buckets", () => {
 });
 
 describe("logic", () => {
+	it("rates fire weather from humidity and gusts", () => {
+		expect(fireLevel(12, 30)).toBe("critical");
+		expect(fireLevel(22, 18)).toBe("elevated");
+		expect(fireLevel(14, 5)).toBe("elevated");
+		expect(fireLevel(60, 30)).toBe("low");
+	});
+
 	it("puts the wood shake roof and attached fence first", () => {
 		const keys = rankTasks({
 			roof: "wood_shake",

@@ -24,8 +24,57 @@ function fake(url: URL): Response {
 			],
 		});
 	}
+	if (url.hostname === "api.weather.gov" && url.pathname.startsWith("/points/")) {
+		return Response.json({
+			properties: {
+				forecastGridData: "https://api.weather.gov/gridpoints/STO/41,68",
+				fireWeatherZone: "https://api.weather.gov/zones/fire/CAZ154",
+				timeZone: "America/Los_Angeles",
+			},
+		});
+	}
+	if (url.hostname === "api.weather.gov" && url.pathname.startsWith("/gridpoints/")) {
+		// A hot, dry, windy day: 35 C, 12% humidity, gusts of 45 km/h (28 mph).
+		const all = (value: number) => ({
+			values: [{ validTime: `${new Date().toISOString()}/PT24H`, value }],
+		});
+		return Response.json({
+			properties: {
+				temperature: all(35),
+				relativeHumidity: all(12),
+				windGust: all(45),
+				windSpeed: all(20),
+			},
+		});
+	}
 	if (url.hostname === "api.weather.gov") {
 		return Response.json({ type: "FeatureCollection", features: [] });
+	}
+	if (url.hostname === "mesonet.agron.iastate.edu") {
+		const year = new Date().getUTCFullYear() - (new Date().getUTCMonth() < 9 ? 1 : 0);
+		return Response.json({
+			events: [
+				// Two Red Flag Warnings: Sep 14-15 and Oct 2 (local time), plus a non-fire advisory.
+				{
+					phenomena: "FW",
+					significance: "W",
+					issue: `${year}-09-14T18:00:00Z`,
+					expire: `${year}-09-16T02:00:00Z`,
+				},
+				{
+					phenomena: "FW",
+					significance: "W",
+					issue: `${year}-10-02T16:00:00Z`,
+					expire: `${year}-10-03T03:00:00Z`,
+				},
+				{
+					phenomena: "WI",
+					significance: "Y",
+					issue: `${year}-04-16T17:31:00Z`,
+					expire: `${year}-04-17T06:00:00Z`,
+				},
+			],
+		});
 	}
 	if (url.hostname === "challenges.cloudflare.com") {
 		return Response.json({ success: false, "error-codes": ["invalid-input-response"] });
