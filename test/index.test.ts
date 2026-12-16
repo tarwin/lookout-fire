@@ -3,6 +3,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { keywordProfile } from "../src/lib/profile.ts";
 import { fireLevel } from "../src/lib/fireWeather.ts";
+import { decide } from "../src/lib/nebius.ts";
 import { ipBucket, redact } from "../src/lib/privacy.ts";
 import { rankTasks } from "../src/lib/tasks.ts";
 import { signSession, verifySession } from "../src/lib/turnstile.ts";
@@ -294,6 +295,23 @@ describe("ip buckets", () => {
 });
 
 describe("logic", () => {
+	it("decides from answer-letter probabilities, whatever order the options are in", async () => {
+		const d = await decide(
+			{ apiKey: "test", model: "zai-org/GLM-5.3-Flash", baseUrl: "https://nebius.test/v1" },
+			"Their reply: cedar roof",
+			"What is the roof made of?",
+			[
+				{ key: "metal", label: "metal" },
+				{ key: "wood", label: "wood shake" },
+				{ key: "none", label: "not mentioned" },
+			],
+			3,
+		);
+		expect(d.answer).toBe("wood");
+		expect(d.probability).toBeCloseTo(1, 5); // 0.9 on the letter, renormalised over letters
+		expect(d.coverage).toBeCloseTo(0.9, 5);
+	});
+
 	it("rates fire weather from humidity and gusts", () => {
 		expect(fireLevel(12, 30)).toBe("critical");
 		expect(fireLevel(22, 18)).toBe("elevated");

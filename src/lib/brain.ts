@@ -29,11 +29,12 @@ import {
 	type PointInfo,
 	type RedFlagHistory,
 } from "./fireWeather.ts";
-import { chat, type NebiusConfig, type Telemetry } from "./nebius.ts";
+import { complete, type NebiusConfig, type Telemetry } from "./nebius.ts";
 import { redact } from "./privacy.ts";
 import {
 	describeProfile,
 	extractProfile,
+	type Extraction,
 	keywordProfile,
 	nextQuestion,
 	type Profile,
@@ -317,10 +318,12 @@ export function shareMessages(publicNumber?: string): string[] {
 async function onAnswer(ctx: BrainContext, user: User, text: string, turn: Turn) {
 	const q = nextQuestion(user.profile);
 	let found: Profile;
+	let unsure: Extraction["unsure"] = null;
 	try {
-		const r = await extractProfile(ctx.nebius, text, q?.text ?? null);
+		const r = await extractProfile(ctx.nebius, text, q, user.profile);
 		turn.track(r.telemetry);
 		found = r.found;
+		unsure = r.unsure;
 	} catch (err) {
 		console.error("extractProfile failed", err);
 		found = keywordProfile(text, q?.fields ?? []);
@@ -329,7 +332,11 @@ async function onAnswer(ctx: BrainContext, user: User, text: string, turn: Turn)
 	const profile = { ...user.profile, ...found };
 	const next = nextQuestion(profile);
 	if (Object.keys(found).length === 0 && next) {
-		turn.say(`Sorry, I didn't catch that. ${next.text}`);
+		turn.say(
+			unsure
+				? `I think you mean "${unsure.label}", but I want to be sure. ${next.text}`
+				: `Sorry, I didn't catch that. ${next.text}`,
+		);
 		return;
 	}
 	if (next) {
@@ -405,15 +412,10 @@ Use only the facts given. Do not invent measurements, products or prices.`;
 async function sayTask(ctx: BrainContext, user: User, task: Task, turn: Turn, lead: string) {
 	let body = `${task.title}: ${task.action} Why: ${task.why}`;
 	try {
-		const r = await chat(
+		const r = await complete(
 			ctx.nebius,
-			[
-				{ role: "system", content: TASK_SYSTEM },
-				{
-					role: "user",
-					content: `Home: ${describeProfile(user.profile)}\nLocation: ${user.place}\nTask: ${task.title}\nAction: ${task.action}\nWhy: ${task.why}`,
-				},
-			],
+			TASK_SYSTEM,
+			`Home: ${describeProfile(user.profile)}\nLocation: ${user.place}\nTask: ${task.title}\nAction: ${task.action}\nWhy: ${task.why}`,
 			{ maxTokens: 160 },
 		);
 		turn.track(r.telemetry);
@@ -432,15 +434,10 @@ Never invent alerts, evacuation orders or local rules. For evacuations, tell peo
 async function answerQuestion(ctx: BrainContext, user: User, text: string, turn: Turn) {
 	const task = user.current_task ? taskByKey(user.current_task) : null;
 	try {
-		const r = await chat(
+		const r = await complete(
 			ctx.nebius,
-			[
-				{ role: "system", content: QA_SYSTEM },
-				{
-					role: "user",
-					content: `Home: ${describeProfile(user.profile)} in ${user.place}. Current task: ${task?.title ?? "none"}.\nQuestion: ${text}`,
-				},
-			],
+			QA_SYSTEM,
+			`Home: ${describeProfile(user.profile)} in ${user.place}. Current task: ${task?.title ?? "none"}.\nQuestion: <question>${text.replace(/<\/?question>/gi, "")}</question>`,
 			{ maxTokens: 180 },
 		);
 		turn.track(r.telemetry);

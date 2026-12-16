@@ -5,14 +5,14 @@ Wildfire prep, one text at a time. Text START, send your ZIP, answer four quick 
 ## How it works
 
 - **Fire alerts**: National Weather Service active alerts (Red Flag Warning, Fire Weather Watch) for the user's ZIP, checked on demand and by a cron sweep every 10 minutes.
-- **Home profile**: free-text answers ("metal roof, deck but the fence isn't attached") are turned into structured JSON by an open model on **Nebius Token Factory** (`src/lib/profile.ts`).
-- **Tailored tasks**: ten prep tasks ranked for that home (`src/lib/tasks.ts`); Nebius rewrites each one for the specific house. Reply DONE or LATER.
-- **Runtime proof**: every Nebius call returns model, latency and tokens/sec (`src/lib/nebius.ts`), shown live on the companion page.
+- **Home profile, with confidence**: free-text answers ("cedar shake roof and a wood deck, but the fence isn't attached") are read by **GLM-5.3-Flash on Nebius Token Factory** as Jev-style decisions, following the Nebius cookbook: each field is a fixed-choice question (always including "not mentioned"), the model answers with one letter, and its token probabilities become a confidence. Answers are accepted at 70%+; a plausible but unsure reading gets a "just to check" reply instead of a guess. Options are rotated to cancel position bias (`decide()` in `src/lib/nebius.ts`, fields in `src/lib/profile.ts`). On 12 tricky test answers, including negations and a prompt-injection attempt, it scored 12/12 at about 0.6 s each.
+- **Tailored tasks and questions**: ten prep tasks ranked for that home (`src/lib/tasks.ts`); GLM-5.3-Flash rewrites each one for the specific house and answers free-form fire-prep questions, via raw completions with the think block closed so replies come back in about a second (`complete()` in `src/lib/nebius.ts`).
+- **Runtime proof**: every Nebius call returns model, latency and tokens/sec (`src/lib/nebius.ts`).
 - **Privacy**: people are stored only as an HMAC hash; phone numbers, emails and street addresses are redacted before anything reaches `/api/turns`. Texting DELETE, then YES, erases everything stored about that person.
 
 ## Stack
 
-Cloudflare Workers + D1 (cron trigger for the alert sweep), static companion page in `public/`, Nebius Token Factory (`https://api.tokenfactory.nebius.com/v1`, model from `NEBIUS_MODEL_ID`). Illustrations generated with Replicate (`scripts/gen-image.mjs`).
+Cloudflare Workers + D1 (cron trigger for the alert sweep), static companion page in `public/`, Nebius Token Factory (`https://api.tokenfactory.nebius.com/v1`, `zai-org/GLM-5.3-Flash` set via `NEBIUS_MODEL_ID`). If the model is unreachable, a keyword fallback keeps the conversation going. Illustrations generated with Replicate (`scripts/gen-image.mjs`).
 
 ## Endpoints
 

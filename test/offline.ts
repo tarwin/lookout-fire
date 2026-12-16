@@ -7,6 +7,22 @@ const ZIPS: Record<string, { place: string; state: string; lat: string; lon: str
 	"94110": { place: "San Francisco", state: "CA", lat: "37.7484", lon: "-122.4156" },
 };
 
+/** A fake GLM: puts 90% on whichever letter is listed next to "wood shake", 10% on "The". */
+async function fakeModel(req: Request): Promise<Response> {
+	const { prompt } = (await req.json()) as { prompt: string };
+	const letter = /([A-J])\) [^\n]*wood shake/.exec(prompt)?.[1] ?? "A";
+	return Response.json({
+		model: "fake-glm",
+		choices: [
+			{
+				text: letter,
+				logprobs: { top_logprobs: [{ [letter]: Math.log(0.9), The: Math.log(0.1) }] },
+			},
+		],
+		usage: { completion_tokens: 1 },
+	});
+}
+
 function fake(url: URL): Response {
 	if (url.hostname === "api.zippopotam.us") {
 		const zip = url.pathname.split("/").pop() ?? "";
@@ -91,6 +107,7 @@ beforeAll(() => {
 		const url = new URL(req.url);
 		// Calls into the Worker itself (exports.default.fetch) are not network calls.
 		if (url.hostname === "lookout.test") return realFetch(input, init);
+		if (url.hostname === "nebius.test") return fakeModel(req);
 		return fake(url);
 	});
 });

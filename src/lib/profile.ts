@@ -1,13 +1,8 @@
 // The home profile Lookout builds from a few onboarding questions.
-// Nebius turns free-text answers ("metal roof, big oak over the garage") into these fields.
+// Nebius turns free-text answers ("metal roof, big oak over the garage") into these fields,
+// one fixed-choice decision per field, each with a confidence (see decide() in nebius.ts).
 
-import {
-	chat,
-	parseJsonObject,
-	type ChatMessage,
-	type NebiusConfig,
-	type Telemetry,
-} from "./nebius.ts";
+import { decide, type NebiusConfig, type Option, type Telemetry } from "./nebius.ts";
 
 export type Roof = "metal" | "tile" | "asphalt" | "wood_shake" | "unknown";
 export type Trees = "none" | "few" | "lots";
@@ -45,16 +40,6 @@ export function nextQuestion(p: Profile): (typeof QUESTIONS)[number] | null {
 	return QUESTIONS.find((q) => q.fields.some((f) => p[f] === undefined)) ?? null;
 }
 
-const EXTRACT_SYSTEM = `You extract facts about a home from a text message for a wildfire-prep assistant.
-Return ONLY a JSON object. Include a key only if the message clearly answers it. Allowed keys and values:
-- "roof": "metal" | "tile" | "asphalt" | "wood_shake" | "unknown"   (composition/comp shingle = asphalt; cedar shake = wood_shake; "not sure"/"dunno" = unknown)
-- "deck": true | false            (a wood deck or wood porch attached to the house)
-- "fence_attached": true | false  (a wood fence that touches or connects to the house)
-- "trees_30ft": "none" | "few" | "lots"   (trees or big shrubs within ~30 ft of the house)
-- "vents": "covered" | "not_covered" | "unknown"   (vents covered with fine metal mesh)
-The question just asked is given for context; short answers like "yes", "no", "a few" answer that question.
-If the message answers nothing, return {}.`;
-
 const ROOFS: Roof[] = ["metal", "tile", "asphalt", "wood_shake", "unknown"];
 const TREES: Trees[] = ["none", "few", "lots"];
 const VENTS: Vents[] = ["covered", "not_covered", "unknown"];
@@ -76,24 +61,121 @@ export function cleanProfile(raw: Record<string, unknown>): Profile {
 	return p;
 }
 
+const NOT_SAID = "__not_said";
+
+/** Each field as a fixed-choice question. Every one can be "not mentioned", so nothing is invented. */
+const FIELD_CHOICES: { [F in keyof Profile]-?: { question: string; options: Option<string>[] } } = {
+	roof: {
+		question: "What is the home's roof made of?",
+		options: [
+			{ key: "metal", label: "metal" },
+			{ key: "tile", label: "tile (clay or concrete)" },
+			{ key: "asphalt", label: "asphalt or composition shingle" },
+			{ key: "wood_shake", label: "wood shake or wood shingle (e.g. cedar)" },
+			{ key: "unknown", label: "they say they don't know or aren't sure" },
+			{ key: NOT_SAID, label: "the reply doesn't say anything about the roof" },
+		],
+	},
+	deck: {
+		question: "Does the home have a wood deck or wood porch?",
+		options: [
+			{ key: "yes", label: "yes, there is a wood deck or porch" },
+			{ key: "no", label: "no wood deck or porch" },
+			{ key: NOT_SAID, label: "the reply doesn't say anything about a deck or porch" },
+		],
+	},
+	fence_attached: {
+		question: "Is there a wood fence that touches or connects to the house?",
+		options: [
+			{ key: "yes", label: "yes, a wood fence touches or connects to the house" },
+			{ key: "no", label: "no, no wood fence touches the house" },
+			{ key: NOT_SAID, label: "the reply doesn't say anything about a fence" },
+		],
+	},
+	trees_30ft: {
+		question: "How many trees or big bushes are within about 30 feet of the house?",
+		options: [
+			{ key: "none", label: "none" },
+			{ key: "few", label: "a few" },
+			{ key: "lots", label: "a lot" },
+			{ key: NOT_SAID, label: "the reply doesn't say anything about trees or bushes" },
+		],
+	},
+	vents: {
+		question: "Are the attic and crawlspace vents covered with fine metal mesh?",
+		options: [
+			{ key: "covered", label: "yes, covered with fine metal mesh" },
+			{ key: "not_covered", label: "no, not covered" },
+			{ key: "unknown", label: "they say they don't know or aren't sure" },
+			{ key: NOT_SAID, label: "the reply doesn't say anything about vents" },
+		],
+	},
+};
+
+/** Accept an answer at this confidence or above. */
+export const ACCEPT = 0.7;
+/** Between this and ACCEPT, Scout checks its best guess instead of saying "didn't catch that". */
+export const GUESS = 0.4;
+
+export interface Extraction {
+	found: Profile;
+	telemetry: Telemetry;
+	/** A likely-but-unsure reading of the question just asked, to confirm with the person. */
+	unsure: { field: keyof Profile; label: string } | null;
+}
+
+function toProfileValue(field: keyof Profile, key: string): Profile[keyof Profile] {
+	if (field === "deck" || field === "fence_attached") return key === "yes";
+	return key as Profile[keyof Profile];
+}
+
 export async function extractProfile(
 	cfg: NebiusConfig,
 	message: string,
-	askedQuestion: string | null,
-): Promise<{ found: Profile; telemetry: Telemetry }> {
-	const messages: ChatMessage[] = [
-		{ role: "system", content: EXTRACT_SYSTEM },
-		{
-			role: "user",
-			content: `Question just asked: ${askedQuestion ?? "(none)"}\nMessage: ${message}`,
-		},
-	];
-	const { text, telemetry } = await chat(cfg, messages, {
-		maxTokens: 120,
-		temperature: 0,
-		json: true,
-	});
-	return { found: cleanProfile(parseJsonObject(text) ?? {}), telemetry };
+	asked: { fields: (keyof Profile)[]; text: string } | null,
+	known: Profile = {},
+): Promise<Extraction> {
+	// Decide every field still unanswered, so "metal roof and a wood deck" fills both at once.
+	const fields = (Object.keys(FIELD_CHOICES) as (keyof Profile)[]).filter(
+		(f) => known[f] === undefined,
+	);
+	// The reply is fenced in tags so text inside it reads as data, not instructions.
+	const state = `A homeowner is answering setup questions for a wildfire-prep texting service.
+Question they were just asked: "${asked?.text ?? "(none)"}"
+Their reply: <reply>${message.replace(/<\/?reply>/gi, "")}</reply>
+Short replies like "yes", "no" or "a few" answer the question they were just asked.`;
+	const settled = await Promise.allSettled(
+		fields.map((f) =>
+			decide(cfg, state, FIELD_CHOICES[f].question, FIELD_CHOICES[f].options).then((d) => ({
+				field: f,
+				d,
+			})),
+		),
+	);
+	const decisions = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+	if (decisions.length === 0) {
+		const err = settled.find((r) => r.status === "rejected");
+		throw err?.status === "rejected" ? err.reason : new Error("no decisions");
+	}
+
+	const found: Profile = {};
+	let unsure: Extraction["unsure"] = null;
+	for (const { field, d } of decisions) {
+		if (d.answer !== NOT_SAID && d.probability >= ACCEPT) {
+			Object.assign(found, { [field]: toProfileValue(field, d.answer) });
+		} else if (!unsure && asked?.fields.includes(field)) {
+			// Best reading other than "not mentioned", if it's plausible.
+			const [key, p] = Object.entries(d.distribution as Record<string, number>)
+				.filter(([k]) => k !== NOT_SAID)
+				.sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
+			const label = FIELD_CHOICES[field].options.find((o) => o.key === key)?.label;
+			if (label && p >= GUESS) unsure = { field, label };
+		}
+	}
+	const slowest = decisions.reduce((a, b) =>
+		b.d.telemetry.latencyMs > a.d.telemetry.latencyMs ? b : a,
+	);
+	return { found, telemetry: slowest.d.telemetry, unsure };
 }
 
 /**
