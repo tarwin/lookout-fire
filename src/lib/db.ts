@@ -51,6 +51,14 @@ const SCHEMA = [
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		user_id TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, sent_at INTEGER
 	)`,
+	// The Linq chat to reply into, per hashed user. The phone number itself is never stored.
+	`CREATE TABLE IF NOT EXISTS linq_chats (
+		user_id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, updated_at INTEGER NOT NULL
+	)`,
+	// Linq delivers at least once; remember event ids so a retry isn't answered twice.
+	`CREATE TABLE IF NOT EXISTS linq_events (
+		event_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL
+	)`,
 ];
 
 let schemaReady: Promise<unknown> | null = null;
@@ -191,4 +199,30 @@ export async function allow(
 export async function pruneRateLimits(db: D1Database): Promise<void> {
 	const dayAgo = Math.floor(Date.now() / 1000) - 86_400;
 	await db.prepare("DELETE FROM rate_limits WHERE window_start < ?").bind(dayAgo).run();
+}
+
+export async function rememberChat(db: D1Database, userId: string, chatId: string): Promise<void> {
+	await db
+		.prepare(
+			`INSERT INTO linq_chats (user_id, chat_id, updated_at) VALUES (?, ?, ?)
+			ON CONFLICT (user_id) DO UPDATE SET chat_id = excluded.chat_id, updated_at = excluded.updated_at`,
+		)
+		.bind(userId, chatId, Date.now())
+		.run();
+}
+
+/** True the first time an event id is seen, false for a redelivery. */
+export async function firstDelivery(db: D1Database, eventId: string): Promise<boolean> {
+	const res = await db
+		.prepare("INSERT OR IGNORE INTO linq_events (event_id, created_at) VALUES (?, ?)")
+		.bind(eventId, Date.now())
+		.run();
+	return res.meta.changes > 0;
+}
+
+export async function pruneLinqEvents(db: D1Database): Promise<void> {
+	await db
+		.prepare("DELETE FROM linq_events WHERE created_at < ?")
+		.bind(Date.now() - 3 * 86_400_000)
+		.run();
 }

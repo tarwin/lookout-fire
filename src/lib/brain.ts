@@ -52,6 +52,13 @@ class Turn {
 	}
 }
 
+/** Carrier-standard opt-out words. These always work, even past rate limits. */
+export const STOP_WORDS = new Set(["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"]);
+
+export function isStop(text: string): boolean {
+	return STOP_WORDS.has(text.toUpperCase().replace(/[^A-Z]/g, ""));
+}
+
 export async function handleMessage(
 	ctx: BrainContext,
 	userId: string,
@@ -65,7 +72,7 @@ export async function handleMessage(
 	let user = await getUser(ctx.db, userId);
 	await logTurn(ctx.db, userId, "in", redact(text));
 
-	if (cmd === "STOP" || cmd === "UNSUBSCRIBE") {
+	if (STOP_WORDS.has(cmd)) {
 		if (user) await saveUser(ctx.db, { ...user, state: "stopped" });
 		turn.say("You're unsubscribed and won't get any more texts. Text START anytime to come back.");
 	} else if (!user || (user.state === "stopped" && cmd === "START")) {

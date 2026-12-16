@@ -1,20 +1,24 @@
 // Companion page: browser chat tester (POST /api/brain) and the redacted mirror (GET /api/turns).
 
-// Set this once the Linq number exists, in E.164 form, e.g. "+15551234567".
-const LINQ_NUMBER = "";
-
 const thread = document.querySelector("#thread");
 const form = document.querySelector("#composer");
 const input = document.querySelector("#msg");
 const badge = document.querySelector("#badge");
 const mirror = document.querySelector("#mirror");
 
-if (LINQ_NUMBER) {
-	const cta = document.querySelector("#sms-cta");
-	cta.href = `sms:${LINQ_NUMBER}?&body=START`;
-	cta.classList.remove("is-pending");
-	cta.removeAttribute("aria-disabled");
-	document.querySelector("#sms-note").textContent = "Opens Messages with START ready to send.";
+// The iMessage number comes from the server (/api/config), so it can change without a code edit.
+async function setupTextButton() {
+	try {
+		const { linqNumber } = await (await fetch("/api/config")).json();
+		if (!linqNumber) return;
+		const cta = document.querySelector("#sms-cta");
+		cta.href = `sms:${linqNumber}?&body=START`;
+		cta.classList.remove("is-pending");
+		cta.removeAttribute("aria-disabled");
+		document.querySelector("#sms-note").textContent = "Opens Messages with START ready to send.";
+	} catch {
+		// Leave the button in its "coming soon" state.
+	}
 }
 
 // --- Turnstile-backed chat session -------------------------------------------------
@@ -194,3 +198,4 @@ stamp();
 add("meta", "Send START to begin.");
 void refreshMirror();
 setInterval(() => void refreshMirror(), 15000);
+void setupTextButton();

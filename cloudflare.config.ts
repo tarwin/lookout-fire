@@ -15,6 +15,10 @@ export default defineConfig({
 			NEBIUS_MODEL_ID: bindings.secret(),
 			HASH_SECRET: bindings.secret(),
 			TURNSTILE_SECRET: bindings.secret(),
+			LINQ_API_KEY: bindings.secret(),
+			LINQ_WEBHOOK_SECRET: bindings.secret(),
+			// The public iMessage number, E.164. Set per environment so the page can show it.
+			LINQ_NUMBER: bindings.secret(),
 			// Comma-separated frontend hostnames accepted from Turnstile siteverify, set per environment:
 			// localhost in .dev.vars, the real domain in production.
 			TURNSTILE_HOSTNAMES: bindings.secret(),

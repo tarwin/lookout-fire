@@ -2,9 +2,18 @@
 // health check, and a scheduled fire-alert sweep.
 
 import { env } from "cloudflare:workers";
-import { alertLine, handleMessage, type BrainContext } from "./lib/brain.ts";
-import { allow, ensureSchema, pruneRateLimits, recentTurns } from "./lib/db.ts";
+import { alertLine, handleMessage, isStop, type BrainContext } from "./lib/brain.ts";
+import {
+	allow,
+	ensureSchema,
+	firstDelivery,
+	pruneLinqEvents,
+	pruneRateLimits,
+	recentTurns,
+	rememberChat,
+} from "./lib/db.ts";
 import { fireAlertsAt } from "./lib/fireWeather.ts";
+import { inboundMessage, LinqClient, verifyWebhook, type InboundMessage } from "./lib/linq.ts";
 import { DEFAULT_BASE_URL } from "./lib/nebius.ts";
 import { hashPerson, ipBucket, redact } from "./lib/privacy.ts";
 import { signSession, verifySession, verifyTurnstile } from "./lib/turnstile.ts";
@@ -109,6 +118,88 @@ async function brain(request: Request): Promise<Response> {
 	return json({ ...result, totalMs: Date.now() - started });
 }
 
+const TEXT_LIMITS = {
+	perUserWindow: 30,
+	windowSec: 600,
+	perUserDay: 200,
+	modelPerDay: 5000,
+};
+
+function linq(): LinqClient {
+	return new LinqClient(secret(env.LINQ_API_KEY));
+}
+
+/** Linq webhook: verify, dedupe, answer 200 fast, then reply in the background. */
+async function linqWebhook(
+	request: Request,
+	waitUntil: (p: Promise<unknown>) => void,
+): Promise<Response> {
+	const raw = await request.text();
+	if (raw.length > 256_000) return json({ error: "too large" }, 413);
+	if (!(await verifyWebhook(secret(env.LINQ_WEBHOOK_SECRET), request.headers, raw))) {
+		return json({ error: "bad signature" }, 401);
+	}
+	let event: Parameters<typeof inboundMessage>[0];
+	try {
+		event = JSON.parse(raw);
+	} catch {
+		return json({ error: "bad json" }, 400);
+	}
+	const msg = inboundMessage(event);
+	if (!msg) return json({ ok: true, ignored: true });
+	await ensureSchema(env.DB);
+	if (!(await firstDelivery(env.DB, msg.eventId))) return json({ ok: true, duplicate: true });
+	waitUntil(replyToText(msg).catch((err: unknown) => console.error("linq reply failed", err)));
+	return json({ ok: true });
+}
+
+async function replyToText(msg: InboundMessage): Promise<void> {
+	const client = linq();
+	const userId = await hashPerson(env.HASH_SECRET, `phone:${msg.from}`);
+	await rememberChat(env.DB, userId, msg.chatId);
+
+	const send = async (texts: string[]) => {
+		for (const [i, text] of texts.entries()) {
+			if (!client.configured) {
+				console.warn("Linq not configured; reply not sent");
+				return;
+			}
+			await client.send(msg.chatId, text, `${msg.eventId}:${i}`);
+		}
+	};
+
+	if (!msg.text) {
+		await send(["I can only read text for now. Text HELP to see what I can do."]);
+		return;
+	}
+	// STOP always gets through. Everything else is capped per person.
+	if (!isStop(msg.text)) {
+		const allowed =
+			(await allow(env.DB, `t:${userId}`, TEXT_LIMITS.perUserWindow, TEXT_LIMITS.windowSec)) &&
+			(await allow(env.DB, `tday:${userId}`, TEXT_LIMITS.perUserDay, 86_400));
+		if (!allowed) {
+			console.warn("text rate limit hit", userId.slice(0, 8));
+			return;
+		}
+	}
+	const ctx = context();
+	if (!(await allow(env.DB, "text:model", TEXT_LIMITS.modelPerDay, 86_400))) {
+		ctx.nebius = { ...ctx.nebius, apiKey: "" };
+	}
+	if (client.configured) await client.typing(msg.chatId, true);
+	try {
+		const result = await handleMessage(ctx, userId, msg.text);
+		await send(result.replies);
+	} finally {
+		if (client.configured) await client.typing(msg.chatId, false);
+	}
+}
+
+/** Public page config. The Linq number is meant to be shown, so it is safe to return. */
+function config(): Response {
+	return json({ linqNumber: secret(env.LINQ_NUMBER) || null });
+}
+
 async function turns(): Promise<Response> {
 	await ensureSchema(env.DB);
 	const rows = await recentTurns(env.DB, 5);
@@ -136,6 +227,7 @@ async function health(): Promise<Response> {
 		ok: true,
 		db,
 		nebiusConfigured: Boolean(secret(env.NEBIUS_API_KEY) && secret(env.NEBIUS_MODEL_ID)),
+		linqConfigured: Boolean(secret(env.LINQ_API_KEY) && secret(env.LINQ_WEBHOOK_SECRET)),
 	});
 }
 
@@ -143,8 +235,11 @@ async function health(): Promise<Response> {
 async function sweepAlerts(): Promise<void> {
 	await ensureSchema(env.DB);
 	await pruneRateLimits(env.DB);
+	await pruneLinqEvents(env.DB);
+	// Only people who text Lookout get alerts; the web tester has nowhere to deliver to.
 	const { results: zips } = await env.DB.prepare(
-		"SELECT zip, MIN(lat) AS lat, MIN(lon) AS lon FROM users WHERE state = 'active' AND zip IS NOT NULL GROUP BY zip",
+		`SELECT u.zip, MIN(u.lat) AS lat, MIN(u.lon) AS lon FROM users u JOIN linq_chats c ON c.user_id = u.id
+		WHERE u.state = 'active' AND u.zip IS NOT NULL GROUP BY u.zip`,
 	).all<{ zip: string; lat: number; lon: number }>();
 
 	for (const z of zips) {
@@ -158,7 +253,8 @@ async function sweepAlerts(): Promise<void> {
 		if (alerts.length === 0) continue;
 
 		const { results: users } = await env.DB.prepare(
-			"SELECT id, place FROM users WHERE state = 'active' AND zip = ?",
+			`SELECT u.id, u.place FROM users u JOIN linq_chats c ON c.user_id = u.id
+			WHERE u.state = 'active' AND u.zip = ?`,
 		)
 			.bind(z.zip)
 			.all<{ id: string; place: string }>();
@@ -172,7 +268,6 @@ async function sweepAlerts(): Promise<void> {
 					.run();
 				if (!inserted.meta.changes) continue;
 				const text = `Lookout alert for ${u.place}: ${alertLine([alert])} Today: don't mow or use anything that sparks, move patio cushions and doormats inside, and keep your phone charged. Text STATUS for updates.`;
-				// Delivery via Linq comes next; until then alerts are queued in the outbox.
 				await env.DB.prepare("INSERT INTO outbox (user_id, text, created_at) VALUES (?, ?, ?)")
 					.bind(u.id, text, Date.now())
 					.run();
@@ -181,12 +276,36 @@ async function sweepAlerts(): Promise<void> {
 	}
 }
 
+/** Sends queued alerts. Each has a stable idempotency key, so a retry never double-texts. */
+async function flushOutbox(): Promise<void> {
+	const client = linq();
+	if (!client.configured) return;
+	const { results } = await env.DB.prepare(
+		`SELECT o.id, o.text, c.chat_id FROM outbox o JOIN linq_chats c ON c.user_id = o.user_id
+		JOIN users u ON u.id = o.user_id
+		WHERE o.sent_at IS NULL AND u.state = 'active' ORDER BY o.id LIMIT 50`,
+	).all<{ id: number; text: string; chat_id: string }>();
+	for (const row of results) {
+		try {
+			await client.send(row.chat_id, row.text, `outbox:${row.id}`);
+			await env.DB.prepare("UPDATE outbox SET sent_at = ? WHERE id = ?")
+				.bind(Date.now(), row.id)
+				.run();
+		} catch (err) {
+			console.error("outbox send failed", row.id, err);
+		}
+	}
+}
+
 export default {
-	async fetch(request): Promise<Response> {
+	async fetch(request, _env, ctx): Promise<Response> {
 		const url = new URL(request.url);
 		try {
 			if (url.pathname === "/api/health") return await health();
 			if (url.pathname === "/api/turns" && request.method === "GET") return await turns();
+			if (url.pathname === "/api/config" && request.method === "GET") return config();
+			if (url.pathname === "/api/linq/webhook" && request.method === "POST")
+				return await linqWebhook(request, (p) => ctx.waitUntil(p));
 			if (url.pathname === "/api/session" && request.method === "POST")
 				return await newSession(request);
 			if (url.pathname === "/api/brain" && request.method === "POST") return await brain(request);
@@ -199,6 +318,6 @@ export default {
 	},
 
 	async scheduled(_controller, _env, ctx): Promise<void> {
-		ctx.waitUntil(sweepAlerts());
+		ctx.waitUntil(sweepAlerts().then(flushOutbox));
 	},
 } satisfies ExportedHandler;

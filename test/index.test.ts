@@ -4,6 +4,59 @@ import { keywordProfile } from "../src/lib/profile.ts";
 import { ipBucket, redact } from "../src/lib/privacy.ts";
 import { rankTasks } from "../src/lib/tasks.ts";
 import { signSession, verifySession } from "../src/lib/turnstile.ts";
+import { webhookSignature } from "../src/lib/linq.ts";
+import { hashPerson } from "../src/lib/privacy.ts";
+
+function linqEvent(from: string, text: string, extra: Record<string, unknown> = {}) {
+	return {
+		api_version: "v3",
+		webhook_version: "2026-02-03",
+		event_type: "message.received",
+		event_id: crypto.randomUUID(),
+		created_at: new Date().toISOString(),
+		data: {
+			chat: { id: `chat-${from}`, is_group: false },
+			id: crypto.randomUUID(),
+			direction: "inbound",
+			sender_handle: { handle: from, is_me: false, service: "iMessage" },
+			parts: [{ type: "text", value: text }],
+			service: "iMessage",
+			...extra,
+		},
+	};
+}
+
+async function deliver(event: unknown, opts: { secret?: string; ageSec?: number } = {}) {
+	const body = JSON.stringify(event);
+	const id = `msg_${crypto.randomUUID()}`;
+	const ts = Math.floor(Date.now() / 1000) - (opts.ageSec ?? 0);
+	const sig = await webhookSignature(opts.secret ?? env.LINQ_WEBHOOK_SECRET, id, ts, body);
+	return exports.default.fetch("https://lookout.test/api/linq/webhook?version=2026-02-03", {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			"webhook-id": id,
+			"webhook-timestamp": String(ts),
+			"webhook-signature": sig,
+		},
+		body,
+	});
+}
+
+/** Replies run after the 200 (waitUntil), so poll for them. */
+async function outgoingFor(from: string, count: number): Promise<string[]> {
+	const userId = await hashPerson(env.HASH_SECRET, `phone:${from}`);
+	for (let i = 0; i < 50; i++) {
+		const { results } = await env.DB.prepare(
+			"SELECT text FROM turns WHERE user_id = ? AND direction = 'out' ORDER BY id",
+		)
+			.bind(userId)
+			.all<{ text: string }>();
+		if (results.length >= count) return results.map((r) => r.text);
+		await new Promise((r) => setTimeout(r, 50));
+	}
+	throw new Error(`expected ${count} replies for ${from}`);
+}
 
 async function newSession(): Promise<string> {
 	return (await signSession(env.HASH_SECRET)).session;
@@ -63,6 +116,48 @@ describe("api", () => {
 		const all = turns.map((t) => t.text).join("\n");
 		expect(all).not.toMatch(/555-0123|example\.com/);
 		expect(turns.every((t) => t.who.startsWith("u_"))).toBe(true);
+	});
+});
+
+describe("linq webhook", () => {
+	it("answers a signed text and runs onboarding over iMessage", async () => {
+		const from = "+15550001111";
+		const res = await deliver(linqEvent(from, "START"));
+		expect(res.status).toBe(200);
+		expect((await outgoingFor(from, 1))[0]).toContain("Scout");
+		await deliver(linqEvent(from, "95814"));
+		const replies = await outgoingFor(from, 3);
+		expect(replies.join(" ")).toContain("Sacramento");
+		const chat = await env.DB.prepare("SELECT chat_id FROM linq_chats WHERE user_id = ?")
+			.bind(await hashPerson(env.HASH_SECRET, `phone:${from}`))
+			.first<{ chat_id: string }>();
+		expect(chat?.chat_id).toBe(`chat-${from}`);
+		const raw = await env.DB.prepare(
+			"SELECT COUNT(*) AS n FROM users WHERE id LIKE '%5550001111%'",
+		).first<{ n: number }>();
+		expect(raw?.n).toBe(0);
+	});
+
+	it("rejects forged, unsigned and stale deliveries", async () => {
+		const forged = await deliver(linqEvent("+15550002222", "START"), {
+			secret: "whsec_" + btoa("not-the-real-secret-at-all-123456"),
+		});
+		expect(forged.status).toBe(401);
+		const stale = await deliver(linqEvent("+15550002222", "START"), { ageSec: 600 });
+		expect(stale.status).toBe(401);
+		const unsigned = await exports.default.fetch("https://lookout.test/api/linq/webhook", {
+			method: "POST",
+			body: JSON.stringify(linqEvent("+15550002222", "START")),
+		});
+		expect(unsigned.status).toBe(401);
+	});
+
+	it("answers a redelivered event only once and ignores group chats", async () => {
+		const event = linqEvent("+15550003333", "START");
+		expect(await (await deliver(event)).json()).toEqual({ ok: true });
+		expect(await (await deliver(event)).json()).toEqual({ ok: true, duplicate: true });
+		const group = linqEvent("+15550004444", "START", { chat: { id: "g1", is_group: true } });
+		expect(await (await deliver(group)).json()).toEqual({ ok: true, ignored: true });
 	});
 });
 
