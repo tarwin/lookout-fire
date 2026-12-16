@@ -8,6 +8,7 @@ import { rankTasks } from "../src/lib/tasks.ts";
 import { signSession, verifySession } from "../src/lib/turnstile.ts";
 import { webhookSignature } from "../src/lib/linq.ts";
 import { hashPerson } from "../src/lib/privacy.ts";
+import { runSweep } from "../src/lib/sweep.ts";
 
 function linqEvent(from: string, text: string, extra: Record<string, unknown> = {}) {
 	return {
@@ -65,6 +66,7 @@ async function newSession(): Promise<string> {
 }
 
 interface BrainReply {
+	media: (string | null)[];
 	replies: string[];
 	telemetry: { model: string; latencyMs: number }[];
 }
@@ -101,6 +103,14 @@ describe("api", () => {
 		const text = last.replies.join("\n");
 		expect(text).toMatch(/Your top prep task/);
 		expect(text).toMatch(/DONE/);
+
+		expect(last.media.some((m) => m?.startsWith("/img/task-"))).toBe(true);
+
+		const status = await say(s, "STATUS");
+		expect(status.replies[0]).toMatch(/Sacramento, CA: Next 24 hours: up to 95°F/);
+
+		const share = await say(s, "SHARE");
+		expect(share.replies[1]).toMatch(/Lookout.*helpscoutlookout\.com/);
 
 		const done = await say(s, "DONE");
 		expect(done.replies.join("\n")).toMatch(/checked off/);
@@ -323,5 +333,70 @@ describe("logic", () => {
 		expect(redact("I'm at 123 Oak Street, call +1 (415) 555-0123")).toBe(
 			"I'm at [address], call [phone]",
 		);
+	});
+});
+
+describe("scheduled texts", () => {
+	// Pacific time in December is UTC-8.
+	const SAT_930AM = Date.parse("2026-12-19T17:30:00Z");
+	const THU_630PM = Date.parse("2026-12-18T02:30:00Z");
+	const THU_11PM = Date.parse("2026-12-18T07:00:00Z");
+	const FRI_10AM = Date.parse("2026-12-18T18:00:00Z");
+
+	async function subscriber(): Promise<string> {
+		const id = `u_test${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
+		await runSweep(env.DB, 0); // makes sure the schema exists
+		await env.DB.prepare(
+			`INSERT INTO users (id, state, zip, place, lat, lon, profile, current_task, tz, created_at, updated_at)
+			VALUES (?, 'active', '95814', 'Sacramento, CA', 38.58, -121.49, '{}', NULL, 'America/Los_Angeles', 0, 0)`,
+		)
+			.bind(id)
+			.run();
+		await env.DB.prepare("INSERT INTO linq_chats (user_id, chat_id, updated_at) VALUES (?, ?, 0)")
+			.bind(id, `chat-${id}`)
+			.run();
+		return id;
+	}
+
+	async function queued(id: string) {
+		const { results } = await env.DB.prepare(
+			"SELECT text, media FROM outbox WHERE user_id = ? ORDER BY id",
+		)
+			.bind(id)
+			.all<{ text: string; media: string | null }>();
+		return results;
+	}
+
+	it("sends one weekend task with its picture on Saturday morning", async () => {
+		const id = await subscriber();
+		await runSweep(env.DB, SAT_930AM);
+		await runSweep(env.DB, SAT_930AM + 10 * 60_000);
+		const texts = await queued(id);
+		expect(texts).toHaveLength(1);
+		expect(texts[0]?.text).toMatch(/This weekend's fire-prep task/);
+		expect(texts[0]?.media).toMatch(/^\/img\/task-.*\.jpg$/);
+	});
+
+	it("sends one evening heads-up when tomorrow looks critical", async () => {
+		const id = await subscriber();
+		await runSweep(env.DB, THU_630PM);
+		await runSweep(env.DB, THU_630PM + 30 * 60_000);
+		const texts = await queued(id);
+		expect(texts).toHaveLength(1);
+		expect(texts[0]?.text).toMatch(/Heads-up for tomorrow in Sacramento: humidity down to 12%/);
+	});
+
+	it("holds the all-clear until morning, then sends it once", async () => {
+		const id = await subscriber();
+		await env.DB.prepare("INSERT INTO alerts_sent (user_id, alert_id, created_at) VALUES (?, ?, 0)")
+			.bind(id, "https://api.weather.gov/alerts/test-red-flag")
+			.run();
+		await runSweep(env.DB, THU_11PM);
+		expect(await queued(id)).toHaveLength(0);
+		await runSweep(env.DB, FRI_10AM);
+		await runSweep(env.DB, FRI_10AM + 10 * 60_000);
+		const texts = await queued(id);
+		expect(texts).toHaveLength(1);
+		expect(texts[0]?.text).toMatch(/warning for Sacramento, CA has ended/);
 	});
 });

@@ -1025,3 +1025,22 @@ footer {
 .turnstile-slot:not(:empty) {
 	margin-top: 12px;
 }
+
+.thread li.photo {
+	padding: 0;
+	background: none;
+	overflow: hidden;
+	border-radius: 18px;
+	max-width: 70%;
+}
+
+.thread li.photo::before,
+.thread li.photo::after {
+	display: none;
+}
+
+.thread li.photo img {
+	display: block;
+	width: 100%;
+	height: auto;
+}

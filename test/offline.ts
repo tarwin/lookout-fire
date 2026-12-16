@@ -35,8 +35,9 @@ function fake(url: URL): Response {
 	}
 	if (url.hostname === "api.weather.gov" && url.pathname.startsWith("/gridpoints/")) {
 		// A hot, dry, windy day: 35 C, 12% humidity, gusts of 45 km/h (28 mph).
+		// Covers any test clock from 2020 on, so scheduled-job tests can pick their own "now".
 		const all = (value: number) => ({
-			values: [{ validTime: `${new Date().toISOString()}/PT24H`, value }],
+			values: [{ validTime: "2020-01-01T00:00:00+00:00/P5000D", value }],
 		});
 		return Response.json({
 			properties: {

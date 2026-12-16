@@ -61,12 +61,29 @@ const SCHEMA = [
 	)`,
 ];
 
+// Columns added after launch. ALTER fails harmlessly once the column exists.
+const MIGRATIONS = [
+	"ALTER TABLE users ADD COLUMN tz TEXT",
+	"ALTER TABLE outbox ADD COLUMN media TEXT",
+];
+
+async function migrate(db: D1Database): Promise<void> {
+	for (const sql of MIGRATIONS) {
+		try {
+			await db.prepare(sql).run();
+		} catch (err) {
+			if (!String(err).includes("duplicate column")) throw err;
+		}
+	}
+}
+
 let schemaReady: Promise<unknown> | null = null;
 
 export function ensureSchema(db: D1Database): Promise<unknown> {
 	if (schemaReady) return schemaReady;
 	const ready: Promise<unknown> = db
 		.batch(SCHEMA.map((sql) => db.prepare(sql)))
+		.then(() => migrate(db))
 		.catch((err: unknown) => {
 			schemaReady = null;
 			throw err;
@@ -253,4 +270,30 @@ export async function pruneLinqEvents(db: D1Database): Promise<void> {
 		.prepare("DELETE FROM linq_events WHERE created_at < ?")
 		.bind(Date.now() - 3 * 86_400_000)
 		.run();
+}
+
+export async function setUserTz(db: D1Database, userId: string, tz: string): Promise<void> {
+	await db.prepare("UPDATE users SET tz = ? WHERE id = ?").bind(tz, userId).run();
+}
+
+/** Queues a text (and optional image path) for the next outbox flush. */
+export async function queueText(
+	db: D1Database,
+	userId: string,
+	text: string,
+	media: string | null = null,
+): Promise<void> {
+	await db
+		.prepare("INSERT INTO outbox (user_id, text, media, created_at) VALUES (?, ?, ?, ?)")
+		.bind(userId, text, media, Date.now())
+		.run();
+}
+
+/** Records a one-time event (an alert, a nudge, a heads-up). False if it was already recorded. */
+export async function markOnce(db: D1Database, userId: string, key: string): Promise<boolean> {
+	const res = await db
+		.prepare("INSERT OR IGNORE INTO alerts_sent (user_id, alert_id, created_at) VALUES (?, ?, ?)")
+		.bind(userId, key, Date.now())
+		.run();
+	return res.meta.changes > 0;
 }

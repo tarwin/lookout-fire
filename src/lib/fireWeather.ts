@@ -174,7 +174,16 @@ function within(series: GridSeries | undefined, from: number, to: number): numbe
 }
 
 /** Highest temperature, lowest humidity and strongest gust over the next 24 hours. */
-export async function outlook24h(gridUrl: string, now = Date.now()): Promise<Outlook | null> {
+export function outlook24h(gridUrl: string, now = Date.now()): Promise<Outlook | null> {
+	return outlookBetween(gridUrl, now, now + 24 * 3_600_000);
+}
+
+/** Highest temperature, lowest humidity and strongest gust between two times. */
+export async function outlookBetween(
+	gridUrl: string,
+	now: number,
+	end: number,
+): Promise<Outlook | null> {
 	const res = await fetch(gridUrl, {
 		headers: { "User-Agent": UA, Accept: "application/geo+json" },
 		signal: AbortSignal.timeout(6000),
@@ -185,7 +194,6 @@ export async function outlook24h(gridUrl: string, now = Date.now()): Promise<Out
 			properties: Record<"temperature" | "relativeHumidity" | "windGust" | "windSpeed", GridSeries>;
 		}
 	).properties;
-	const end = now + 24 * 3_600_000;
 	const temps = within(p.temperature, now, end);
 	const rh = within(p.relativeHumidity, now, end);
 	let wind = within(p.windGust, now, end);

@@ -7,6 +7,7 @@ import {
 	eraseUser,
 	getUser,
 	lastInbound,
+	setUserTz,
 	logTurn,
 	saveUser,
 	setTaskStatus,
@@ -25,6 +26,7 @@ import {
 	type FireLevel,
 	type Outlook,
 	type Place,
+	type PointInfo,
 	type RedFlagHistory,
 } from "./fireWeather.ts";
 import { chat, type NebiusConfig, type Telemetry } from "./nebius.ts";
@@ -36,31 +38,49 @@ import {
 	nextQuestion,
 	type Profile,
 } from "./profile.ts";
-import { rankTasks, taskByKey, type Task } from "./tasks.ts";
+import { rankTasks, taskByKey, taskImage, type Task } from "./tasks.ts";
 
 export interface BrainContext {
 	db: D1Database;
 	nebius: NebiusConfig;
+	/** The public Lookout number, for SHARE. */
+	publicNumber?: string;
 }
 
 export interface BrainResult {
 	replies: string[];
+	/** Image path per reply (same index), or null. */
+	media: (string | null)[];
 	telemetry: Telemetry[];
+	/** Tapback the person's message (e.g. on DONE). */
+	react?: boolean;
+	/** Someone just subscribed for the first time. */
+	newSubscriber?: boolean;
 }
 
 const TASK_FOOTER = "Reply DONE when it's finished, or LATER to skip it for now.";
 
 const HELP =
-	"Lookout commands: STATUS (fire weather now), TASK (your current prep task), DONE, LATER, REDO (re-answer home questions), STOP (unsubscribe), DELETE (erase your data). Or just ask me a fire-prep question.";
+	"Lookout commands: STATUS (fire weather now), TASK (your current prep task), DONE, LATER, REDO (re-answer home questions), SHARE (invite a neighbor), STOP (unsubscribe), DELETE (erase your data). Or just ask me a fire-prep question.";
 
 const WELCOME =
 	"🐾 Hi, I'm Scout from Lookout. I'll text you when a Red Flag Warning or Fire Weather Watch hits your area, and walk you through one quick fire-prep task at a time for your home. What's your ZIP code?";
 
 class Turn {
 	replies: string[] = [];
+	media: (string | null)[] = [];
 	telemetry: Telemetry[] = [];
+	react = false;
+	newSubscriber = false;
 	say(...texts: string[]) {
-		this.replies.push(...texts);
+		for (const t of texts) {
+			this.replies.push(t);
+			this.media.push(null);
+		}
+	}
+	sayWithImage(text: string, image: string | null) {
+		this.replies.push(text);
+		this.media.push(image);
 	}
 	track(t: Telemetry) {
 		this.telemetry.push(t);
@@ -108,7 +128,7 @@ export async function handleMessage(
 		Date.now() - previous.created_at < DELETE_CONFIRM_MS
 	) {
 		await eraseUser(ctx.db, userId);
-		return { replies: [DELETED], telemetry: [] };
+		return { replies: [DELETED], media: [null], telemetry: [] };
 	}
 
 	await logTurn(ctx.db, userId, "in", redact(text));
@@ -119,6 +139,7 @@ export async function handleMessage(
 		if (user) await saveUser(ctx.db, { ...user, state: "stopped" });
 		turn.say("You're unsubscribed and won't get any more texts. Text START anytime to come back.");
 	} else if (!user || (user.state === "stopped" && cmd === "START")) {
+		if (!user) turn.newSubscriber = true;
 		user = user
 			? { ...user, state: user.zip && !nextQuestion(user.profile) ? "active" : "ask_zip" }
 			: newUser(userId);
@@ -130,6 +151,8 @@ export async function handleMessage(
 		turn.say("You're unsubscribed. Text START to turn Lookout back on.");
 	} else if (cmd === "HELP") {
 		turn.say(HELP);
+	} else if (cmd === "SHARE" || cmd === "INVITE") {
+		turn.say(...shareMessages(ctx.publicNumber));
 	} else if (user.state === "ask_zip") {
 		await onZip(ctx, user, text, turn);
 	} else if (user.state === "onboarding") {
@@ -147,7 +170,13 @@ export async function handleMessage(
 			i === turn.replies.length - 1 ? turn.telemetry.at(-1) : null,
 		);
 	}
-	return { replies: turn.replies, telemetry: turn.telemetry };
+	return {
+		replies: turn.replies,
+		media: turn.media,
+		telemetry: turn.telemetry,
+		react: turn.react,
+		newSubscriber: turn.newSubscriber,
+	};
 }
 
 function newUser(id: string): User {
@@ -177,7 +206,9 @@ async function onZip(ctx: BrainContext, user: User, text: string, turn: Turn) {
 	const updated: User = { ...user, ...place, place: place.name, state: "onboarding" };
 	await saveUser(ctx.db, updated);
 
-	turn.say(...(await signupSnapshot(place)));
+	const snapshot = await signupSnapshot(place);
+	if (snapshot.timeZone) await setUserTz(ctx.db, user.id, snapshot.timeZone);
+	turn.say(...snapshot.messages);
 	const q = nextQuestion(updated.profile);
 	turn.say(
 		`The biggest win for most homes is the first 5 feet around the walls, but every home is different. 4 quick questions so I can pick your first task. ${q?.text ?? ""}`,
@@ -197,43 +228,57 @@ function settled<T>(r: PromiseSettledResult<T>, what: string): T | null {
 	return null;
 }
 
-/**
- * Right after the ZIP: today's fire weather, warnings now, and how often warnings come, so a
- * new subscriber sees what Lookout does without waiting for a fire. Each piece is optional.
- */
-export async function signupSnapshot(place: Place): Promise<string[]> {
+interface Conditions {
+	/** Sentences: the next 24 hours and any warning in effect. */
+	lines: string[];
+	alerts: FireAlert[] | null;
+	point: PointInfo | null;
+}
+
+/** Fire weather for a place right now. Each lookup is optional; a failure drops its sentence. */
+async function conditions(place: Place): Promise<Conditions> {
 	const [alertsR, pointR] = await Promise.allSettled([
 		fireAlertsAt(place.lat, place.lon),
 		pointInfo(place.lat, place.lon),
 	]);
 	const alerts = settled(alertsR, "alert lookup");
 	const point = settled(pointR, "NWS point lookup");
-	let outlook: Outlook | null = null;
-	let history: RedFlagHistory | null = null;
-	if (point) {
-		const [o, h] = await Promise.allSettled([
-			outlook24h(point.gridUrl),
-			point.fireZone
-				? redFlagHistory(point.fireZone, point.timeZone)
-				: Promise.reject(new Error("no fire zone")),
-		]);
-		outlook = settled(o, "forecast");
-		history = settled(h, "warning history");
-	}
-
-	const town = place.name.split(",")[0] ?? place.name;
-	const first = [`🐾 ${place.name} is set.`];
+	const outlook: Outlook | null = point
+		? await outlook24h(point.gridUrl).catch((err: unknown) => {
+				console.error("forecast failed", err);
+				return null;
+			})
+		: null;
+	const lines: string[] = [];
 	if (outlook) {
-		first.push(
+		lines.push(
 			`Next 24 hours: up to ${outlook.maxTempF}°F, humidity down to ${outlook.minHumidity}%, gusts to ${outlook.maxGustMph} mph. ${LEVEL_LINE[outlook.level]}`,
 		);
 	}
-	if (alerts?.length) first.push(alertLine(alerts));
+	if (alerts?.length) lines.push(alertLine(alerts));
 	else if (alerts)
-		first.push("No fire weather warnings right now. I'll text you the moment there is one.");
+		lines.push("No fire weather warnings right now. I'll text you the moment there is one.");
 	else
-		first.push("I'll keep checking the National Weather Service and text you if a warning comes.");
+		lines.push("I'll keep checking the National Weather Service and text you if a warning comes.");
+	return { lines, alerts, point };
+}
 
+/**
+ * Right after the ZIP: today's fire weather, warnings now, and how often warnings come, so a
+ * new subscriber sees what Lookout does without waiting for a fire. Each piece is optional.
+ */
+export async function signupSnapshot(
+	place: Place,
+): Promise<{ messages: string[]; timeZone: string | null }> {
+	const now = await conditions(place);
+	let history: RedFlagHistory | null = null;
+	if (now.point?.fireZone) {
+		history = await redFlagHistory(now.point.fireZone, now.point.timeZone).catch((err: unknown) => {
+			console.error("warning history failed", err);
+			return null;
+		});
+	}
+	const town = place.name.split(",")[0] ?? place.name;
 	const second: string[] = [];
 	if (history && history.days > 0) {
 		const months = history.topMonths.length ? `, mostly in ${history.topMonths.join(" and ")}` : "";
@@ -245,12 +290,28 @@ export async function signupSnapshot(place: Place): Promise<string[]> {
 			"Your area had no Red Flag Warnings in the past year. Good news, but a dry, windy week can change that fast.",
 		);
 	}
-	if (!alerts?.length) {
+	if (!now.alerts?.length) {
 		second.push(
 			`When one comes, you'll get a text like this example:\n\n🔥 Red Flag Warning for ${town} until Thu 6 PM. Today: don't mow or use anything that sparks, bring in doormats and patio cushions, and keep your phone charged.`,
 		);
 	}
-	return [first.join(" "), ...(second.length ? [second.join(" ")] : [])];
+	return {
+		messages: [
+			[`🐾 ${place.name} is set.`, ...now.lines].join(" "),
+			...(second.length ? [second.join(" ")] : []),
+		],
+		timeZone: now.point?.timeZone ?? null,
+	};
+}
+
+/** SHARE: a ready-to-forward invite. Fire moves house to house, so a neighbor's prep helps. */
+export function shareMessages(publicNumber?: string): string[] {
+	const pretty = publicNumber?.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, "($1) $2-$3");
+	const how = pretty ? `Text START to ${pretty}, or see` : "See";
+	return [
+		"Here's a message you can forward to a neighbor. Fire spreads house to house, so their prep helps protect your home too 👇",
+		`I'm using Lookout to get a text when there's a Red Flag Warning near us, plus one small fire-prep task at a time for my home. ${how} https://helpscoutlookout.com`,
+	];
 }
 
 async function onAnswer(ctx: BrainContext, user: User, text: string, turn: Turn) {
@@ -287,6 +348,7 @@ async function onAnswer(ctx: BrainContext, user: User, text: string, turn: Turn)
 async function onActive(ctx: BrainContext, user: User, text: string, cmd: string, turn: Turn) {
 	if (cmd === "DONE" || cmd === "DID" || cmd === "FINISHED") {
 		if (user.current_task) await setTaskStatus(ctx.db, user.id, user.current_task, "done");
+		turn.react = true;
 		const title = user.current_task ? taskByKey(user.current_task)?.title : null;
 		turn.say(title ? `Nice work: "${title}" is checked off. ✅` : "Nice work. ✅");
 		await sendNextTask(ctx, user, turn, "Next task");
@@ -298,7 +360,13 @@ async function onActive(ctx: BrainContext, user: User, text: string, cmd: string
 		if (task) await sayTask(ctx, user, task, turn, "Your current task");
 		else await sendNextTask(ctx, user, turn, "Your next task");
 	} else if (cmd === "STATUS" || cmd === "ALERT" || cmd === "ALERTS" || cmd === "FIRE") {
-		turn.say(`${user.place}: ${await statusLine(user.lat ?? 0, user.lon ?? 0)}`);
+		const now = await conditions({
+			zip: user.zip ?? "",
+			name: user.place ?? "",
+			lat: user.lat ?? 0,
+			lon: user.lon ?? 0,
+		});
+		turn.say(`🐾 ${user.place}: ${now.lines.join(" ")}`);
 	} else if (cmd === "REDO" || cmd === "RESET") {
 		await clearTasks(ctx.db, user.id);
 		const reset: User = { ...user, profile: {}, current_task: null, state: "onboarding" };
@@ -353,7 +421,7 @@ async function sayTask(ctx: BrainContext, user: User, task: Task, turn: Turn, le
 	} catch (err) {
 		console.error("task rewrite failed", err);
 	}
-	turn.say(`${lead}: ${body}\n\n${TASK_FOOTER}`);
+	turn.sayWithImage(`${lead}: ${body}\n\n${TASK_FOOTER}`, taskImage(task.key));
 }
 
 const QA_SYSTEM = `You are Scout, the friendly, calm and knowledgeable Australian Shepherd who runs Lookout, a wildfire-prep texting service for US homeowners. Speak plainly like a capable neighbor; no dog puns or barking.
@@ -386,13 +454,4 @@ async function answerQuestion(ctx: BrainContext, user: User, text: string, turn:
 export function alertLine(alerts: FireAlert[]): string {
 	if (alerts.length === 0) return "No fire weather alerts there right now.";
 	return alerts.map((a) => `🔥 ${a.event} in effect until ${shortTime(a.ends)}.`).join(" ");
-}
-
-async function statusLine(lat: number, lon: number): Promise<string> {
-	try {
-		return alertLine(await fireAlertsAt(lat, lon));
-	} catch (err) {
-		console.error("fire alert lookup failed", err);
-		return "I couldn't reach the National Weather Service just now, but I'll keep checking.";
-	}
 }

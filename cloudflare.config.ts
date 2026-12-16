@@ -10,6 +10,8 @@ export default defineConfig({
 		domains: ["helpscoutlookout.com", "www.helpscoutlookout.com"],
 		env: {
 			DB: bindings.d1({ name: "lookout-db" }),
+			// Absolute origin for images sent in texts.
+			PUBLIC_ORIGIN: bindings.text("https://helpscoutlookout.com"),
 			NEBIUS_BASE_URL: bindings.text("https://api.tokenfactory.nebius.com/v1"),
 			NEBIUS_API_KEY: bindings.secret(),
 			NEBIUS_MODEL_ID: bindings.secret(),

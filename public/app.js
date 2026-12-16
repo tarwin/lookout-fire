@@ -109,6 +109,17 @@ function add(cls, text) {
 	return li;
 }
 
+function addImage(src) {
+	const li = document.createElement("li");
+	li.className = "them photo";
+	const img = document.createElement("img");
+	img.src = src;
+	img.alt = "";
+	img.addEventListener("load", () => (thread.scrollTop = thread.scrollHeight));
+	li.append(img);
+	thread.append(li);
+}
+
 function stamp() {
 	const li = add("stamp", "");
 	const b = document.createElement("b");
@@ -141,7 +152,11 @@ async function send(text) {
 	try {
 		const data = await askBrain(text);
 		typing.remove();
-		for (const reply of data.replies) add("them", reply);
+		for (const [i, reply] of data.replies.entries()) {
+			const image = data.media?.[i];
+			if (image) addImage(image);
+			add("them", reply);
+		}
 	} catch (err) {
 		typing.remove();
 		add("meta", err.message || "Couldn't reach Lookout. Try again in a moment.");

@@ -2,7 +2,7 @@
 // health check, and a scheduled fire-alert sweep.
 
 import { env } from "cloudflare:workers";
-import { alertLine, handleMessage, isStop, type BrainContext } from "./lib/brain.ts";
+import { handleMessage, isStop, type BrainContext } from "./lib/brain.ts";
 import {
 	allow,
 	ensureSchema,
@@ -12,10 +12,10 @@ import {
 	recentTurns,
 	rememberChat,
 } from "./lib/db.ts";
-import { fireAlertsAt } from "./lib/fireWeather.ts";
 import { inboundMessage, LinqClient, verifyWebhook, type InboundMessage } from "./lib/linq.ts";
 import { DEFAULT_BASE_URL } from "./lib/nebius.ts";
 import { hashPerson, ipBucket, redact } from "./lib/privacy.ts";
+import { flushOutbox, runSweep } from "./lib/sweep.ts";
 import { signSession, verifySession, verifyTurnstile } from "./lib/turnstile.ts";
 
 /** Secrets deployed as the placeholder "unset" count as missing, so Lookout uses its fallback. */
@@ -31,6 +31,7 @@ function context(): BrainContext {
 			model: secret(env.NEBIUS_MODEL_ID),
 			baseUrl: env.NEBIUS_BASE_URL || DEFAULT_BASE_URL,
 		},
+		publicNumber: secret(env.LINQ_NUMBER) || undefined,
 	};
 }
 
@@ -159,13 +160,19 @@ async function replyToText(msg: InboundMessage): Promise<void> {
 	const userId = await hashPerson(env.HASH_SECRET, `phone:${msg.from}`);
 	await rememberChat(env.DB, userId, msg.chatId);
 
-	const send = async (texts: string[]) => {
+	const send = async (texts: string[], media: (string | null)[] = []) => {
 		for (const [i, text] of texts.entries()) {
 			if (!client.configured) {
 				console.warn("Linq not configured; reply not sent");
 				return;
 			}
-			await client.send(msg.chatId, text, `${msg.eventId}:${i}`);
+			const image = media[i];
+			await client.send(
+				msg.chatId,
+				text,
+				`${msg.eventId}:${i}`,
+				image ? `${env.PUBLIC_ORIGIN}${image}` : null,
+			);
 		}
 	};
 
@@ -190,7 +197,10 @@ async function replyToText(msg: InboundMessage): Promise<void> {
 	if (client.configured) await client.typing(msg.chatId, true);
 	try {
 		const result = await handleMessage(ctx, userId, msg.text);
-		await send(result.replies);
+		if (result.react && msg.messageId && client.configured) await client.react(msg.messageId);
+		await send(result.replies, result.media);
+		// Scout's name and photo in their Messages, once there's been a reply in the chat.
+		if (result.newSubscriber && client.configured) await client.shareContactCard(msg.chatId);
 	} finally {
 		if (client.configured) await client.typing(msg.chatId, false);
 	}
@@ -232,70 +242,13 @@ async function health(): Promise<Response> {
 	});
 }
 
-/** Every few minutes: check fire alerts for each watched ZIP and queue a text per new alert. */
-async function sweepAlerts(): Promise<void> {
+/** Every 10 minutes: housekeeping, then warnings, all-clears, heads-ups and weekly tasks. */
+async function scheduledWork(): Promise<void> {
 	await ensureSchema(env.DB);
 	await pruneRateLimits(env.DB);
 	await pruneLinqEvents(env.DB);
-	// Only people who text Lookout get alerts; the web tester has nowhere to deliver to.
-	const { results: zips } = await env.DB.prepare(
-		`SELECT u.zip, MIN(u.lat) AS lat, MIN(u.lon) AS lon FROM users u JOIN linq_chats c ON c.user_id = u.id
-		WHERE u.state = 'active' AND u.zip IS NOT NULL GROUP BY u.zip`,
-	).all<{ zip: string; lat: number; lon: number }>();
-
-	for (const z of zips) {
-		let alerts;
-		try {
-			alerts = await fireAlertsAt(z.lat, z.lon);
-		} catch (err) {
-			console.error("sweep lookup failed", z.zip, err);
-			continue;
-		}
-		if (alerts.length === 0) continue;
-
-		const { results: users } = await env.DB.prepare(
-			`SELECT u.id, u.place FROM users u JOIN linq_chats c ON c.user_id = u.id
-			WHERE u.state = 'active' AND u.zip = ?`,
-		)
-			.bind(z.zip)
-			.all<{ id: string; place: string }>();
-
-		for (const alert of alerts) {
-			for (const u of users) {
-				const inserted = await env.DB.prepare(
-					"INSERT OR IGNORE INTO alerts_sent (user_id, alert_id, created_at) VALUES (?, ?, ?)",
-				)
-					.bind(u.id, alert.id, Date.now())
-					.run();
-				if (!inserted.meta.changes) continue;
-				const text = `Lookout alert for ${u.place}: ${alertLine([alert])} Today: don't mow or use anything that sparks, move patio cushions and doormats inside, and keep your phone charged. Text STATUS for updates.`;
-				await env.DB.prepare("INSERT INTO outbox (user_id, text, created_at) VALUES (?, ?, ?)")
-					.bind(u.id, text, Date.now())
-					.run();
-			}
-		}
-	}
-}
-
-/** Sends queued alerts. Each has a stable idempotency key, so a retry never double-texts. */
-async function flushOutbox(): Promise<void> {
-	const client = linq();
-	if (!client.configured) return;
-	const { results } = await env.DB.prepare(
-		`SELECT o.id, o.text, c.chat_id FROM outbox o JOIN linq_chats c ON c.user_id = o.user_id
-		JOIN users u ON u.id = o.user_id
-		WHERE o.sent_at IS NULL AND u.state = 'active' ORDER BY o.id LIMIT 50`,
-	).all<{ id: number; text: string; chat_id: string }>();
-	for (const row of results) {
-		try {
-			await client.send(row.chat_id, row.text, `outbox:${row.id}`);
-			await env.DB.prepare("UPDATE outbox SET sent_at = ? WHERE id = ?")
-				.bind(Date.now(), row.id)
-				.run();
-		} catch (err) {
-			console.error("outbox send failed", row.id, err);
-		}
-	}
+	await runSweep(env.DB);
+	await flushOutbox(env.DB, linq(), env.PUBLIC_ORIGIN);
 }
 
 export default {
@@ -319,6 +272,6 @@ export default {
 	},
 
 	async scheduled(_controller, _env, ctx): Promise<void> {
-		ctx.waitUntil(sweepAlerts().then(flushOutbox));
+		ctx.waitUntil(scheduledWork());
 	},
 } satisfies ExportedHandler;

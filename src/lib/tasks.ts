@@ -103,3 +103,22 @@ export function rankTasks(p: Profile, exclude: Set<string> = new Set()): Task[] 
 export function taskByKey(key: string): Task | undefined {
 	return TASKS.find((t) => t.key === key);
 }
+
+const TASK_IMAGES: Record<string, string> = {
+	wood_roof: "task-roof",
+	zone0: "task-zone0",
+	fence_gate: "task-fence",
+	deck_under: "task-deck",
+	vents: "task-vents",
+	gutters: "task-gutters",
+	limb_trees: "task-trees",
+	zone1: "task-zone1",
+	firewood: "task-firewood",
+	go_bag: "task-gobag",
+};
+
+/** Site path of the illustration for a task, e.g. "/img/task-zone0.jpg". */
+export function taskImage(key: string): string | null {
+	const name = TASK_IMAGES[key];
+	return name ? `/img/${name}.jpg` : null;
+}

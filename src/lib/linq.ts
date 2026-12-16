@@ -70,6 +70,7 @@ export async function verifyWebhook(
 
 export interface InboundMessage {
 	eventId: string;
+	messageId: string | null;
 	chatId: string;
 	from: string;
 	text: string;
@@ -79,6 +80,7 @@ interface LinqEvent {
 	event_type?: string;
 	event_id?: string;
 	data?: {
+		id?: string;
 		direction?: string;
 		chat?: { id?: string; is_group?: boolean };
 		sender_handle?: { handle?: string; is_me?: boolean };
@@ -99,7 +101,7 @@ export function inboundMessage(event: LinqEvent): InboundMessage | null {
 		.map((p) => p.value)
 		.join("\n")
 		.trim();
-	return { eventId: event.event_id, chatId, from, text };
+	return { eventId: event.event_id, messageId: d.id ?? null, chatId, from, text };
 }
 
 export class LinqClient {
@@ -129,13 +131,43 @@ export class LinqClient {
 		return res;
 	}
 
-	async send(chatId: string, text: string, idempotencyKey?: string): Promise<void> {
+	/** One message: an optional image (absolute URL) above the text. */
+	async send(
+		chatId: string,
+		text: string,
+		idempotencyKey?: string,
+		mediaUrl?: string | null,
+	): Promise<void> {
 		await this.call("POST", `/chats/${encodeURIComponent(chatId)}/messages`, {
 			message: {
-				parts: [{ type: "text", value: text }],
+				parts: [
+					...(mediaUrl ? [{ type: "media", url: mediaUrl }] : []),
+					{ type: "text", value: text },
+				],
 				...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
 			},
 		});
+	}
+
+	/** Tapback on someone's message. Cosmetic, so failures are ignored. */
+	async react(messageId: string, type: "love" | "like" = "love"): Promise<void> {
+		try {
+			await this.call("POST", `/messages/${encodeURIComponent(messageId)}/reactions`, {
+				operation: "add",
+				type,
+			});
+		} catch (err) {
+			console.warn("reaction failed", err);
+		}
+	}
+
+	/** Prompts the person to save Scout's name and photo. Needs a prior outbound message. */
+	async shareContactCard(chatId: string): Promise<void> {
+		try {
+			await this.call("POST", `/chats/${encodeURIComponent(chatId)}/share_contact_card`);
+		} catch (err) {
+			console.warn("contact card share failed", err);
+		}
 	}
 
 	/** Typing bubbles are cosmetic, so failures are ignored. */
