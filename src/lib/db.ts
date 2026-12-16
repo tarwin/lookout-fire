@@ -1,0 +1,163 @@
+// D1 storage. Raw phone numbers are never stored: users are keyed by an HMAC hash.
+
+import type { Profile } from "./profile.ts";
+
+export type UserState = "ask_zip" | "onboarding" | "active" | "stopped";
+
+export interface User {
+	id: string;
+	state: UserState;
+	zip: string | null;
+	place: string | null;
+	lat: number | null;
+	lon: number | null;
+	profile: Profile;
+	current_task: string | null;
+}
+
+interface UserRow extends Omit<User, "profile"> {
+	profile: string;
+}
+
+const SCHEMA = [
+	`CREATE TABLE IF NOT EXISTS users (
+		id TEXT PRIMARY KEY,
+		state TEXT NOT NULL,
+		zip TEXT, place TEXT, lat REAL, lon REAL,
+		profile TEXT NOT NULL DEFAULT '{}',
+		current_task TEXT,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL
+	)`,
+	`CREATE INDEX IF NOT EXISTS users_state_zip ON users (state, zip)`,
+	`CREATE TABLE IF NOT EXISTS task_progress (
+		user_id TEXT NOT NULL, task_key TEXT NOT NULL, status TEXT NOT NULL, updated_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, task_key)
+	)`,
+	`CREATE TABLE IF NOT EXISTS turns (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id TEXT NOT NULL, direction TEXT NOT NULL, text TEXT NOT NULL,
+		model TEXT, latency_ms INTEGER, created_at INTEGER NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS alerts_sent (
+		user_id TEXT NOT NULL, alert_id TEXT NOT NULL, created_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, alert_id)
+	)`,
+	`CREATE TABLE IF NOT EXISTS outbox (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, sent_at INTEGER
+	)`,
+];
+
+let schemaReady: Promise<unknown> | null = null;
+
+export function ensureSchema(db: D1Database): Promise<unknown> {
+	if (schemaReady) return schemaReady;
+	const ready: Promise<unknown> = db
+		.batch(SCHEMA.map((sql) => db.prepare(sql)))
+		.catch((err: unknown) => {
+			schemaReady = null;
+			throw err;
+		});
+	schemaReady = ready;
+	return ready;
+}
+
+export async function getUser(db: D1Database, id: string): Promise<User | null> {
+	const row = await db.prepare("SELECT * FROM users WHERE id = ?").bind(id).first<UserRow>();
+	if (!row) return null;
+	return { ...row, profile: JSON.parse(row.profile) as Profile };
+}
+
+export async function saveUser(db: D1Database, u: User): Promise<void> {
+	const now = Date.now();
+	await db
+		.prepare(
+			`INSERT INTO users (id, state, zip, place, lat, lon, profile, current_task, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 ON CONFLICT (id) DO UPDATE SET state = excluded.state, zip = excluded.zip, place = excluded.place,
+			   lat = excluded.lat, lon = excluded.lon, profile = excluded.profile,
+			   current_task = excluded.current_task, updated_at = excluded.updated_at`,
+		)
+		.bind(
+			u.id,
+			u.state,
+			u.zip,
+			u.place,
+			u.lat,
+			u.lon,
+			JSON.stringify(u.profile),
+			u.current_task,
+			now,
+			now,
+		)
+		.run();
+}
+
+export async function setTaskStatus(
+	db: D1Database,
+	userId: string,
+	key: string,
+	status: "done" | "later",
+) {
+	await db
+		.prepare(
+			`INSERT INTO task_progress (user_id, task_key, status, updated_at) VALUES (?, ?, ?, ?)
+			 ON CONFLICT (user_id, task_key) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at`,
+		)
+		.bind(userId, key, status, Date.now())
+		.run();
+}
+
+export async function taskStatuses(db: D1Database, userId: string): Promise<Map<string, string>> {
+	const { results } = await db
+		.prepare("SELECT task_key, status FROM task_progress WHERE user_id = ?")
+		.bind(userId)
+		.all<{ task_key: string; status: string }>();
+	return new Map(results.map((r) => [r.task_key, r.status]));
+}
+
+export async function clearTasks(db: D1Database, userId: string): Promise<void> {
+	await db.prepare("DELETE FROM task_progress WHERE user_id = ?").bind(userId).run();
+}
+
+export async function logTurn(
+	db: D1Database,
+	userId: string,
+	direction: "in" | "out",
+	text: string,
+	telemetry?: { model: string; latencyMs: number } | null,
+): Promise<void> {
+	await db
+		.prepare(
+			"INSERT INTO turns (user_id, direction, text, model, latency_ms, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+		)
+		.bind(
+			userId,
+			direction,
+			text,
+			telemetry?.model ?? null,
+			telemetry?.latencyMs ?? null,
+			Date.now(),
+		)
+		.run();
+}
+
+export interface TurnRow {
+	user_id: string;
+	direction: string;
+	text: string;
+	model: string | null;
+	latency_ms: number | null;
+	created_at: number;
+}
+
+export async function recentTurns(db: D1Database, limit = 5): Promise<TurnRow[]> {
+	const { results } = await db
+		.prepare(
+			"SELECT user_id, direction, text, model, latency_ms, created_at FROM turns ORDER BY id DESC LIMIT ?",
+		)
+		.bind(limit)
+		.all<TurnRow>();
+	return results;
+}

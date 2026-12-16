@@ -1,0 +1,20 @@
+import { bindings, defineConfig, triggers } from "cf/config";
+import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+
+export default defineConfig({
+	worker: {
+		name: "lookout-fire",
+		compatibilityDate: "2026-12-08",
+		entrypoint,
+		observability: { enabled: true },
+		env: {
+			DB: bindings.d1({ name: "lookout-db" }),
+			NEBIUS_BASE_URL: bindings.text("https://api.tokenfactory.nebius.com/v1"),
+			NEBIUS_API_KEY: bindings.secret(),
+			NEBIUS_MODEL_ID: bindings.secret(),
+			HASH_SECRET: bindings.secret(),
+		},
+		// Fire alert sweep every 10 minutes.
+		triggers: [triggers.scheduled({ schedule: "*/10 * * * *" })],
+	},
+});

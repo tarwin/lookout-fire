@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Lookout: fire weather texts for your home</title>
+		<meta
+			name="description"
+			content="Text START to get Red Flag Warning alerts for your ZIP and one fire-prep task at a time, tailored to your home."
+		/>
+		<meta name="theme-color" content="#f7f3ec" />
+		<link rel="stylesheet" href="/style.css" />
+	</head>
+	<body>
+		<div class="topbar">
+			<a class="wordmark" href="/">
+				<svg viewBox="0 0 24 24" aria-hidden="true" width="22" height="22">
+					<path d="M12 3 7 9h10l-5-6Z" fill="currentColor" />
+					<path
+						d="M8 9h8M9 9l-3 12M15 9l3 12M7.5 15h9"
+						stroke="currentColor"
+						stroke-width="1.6"
+						fill="none"
+						stroke-linecap="round"
+					/>
+				</svg>
+				Lookout
+			</a>
+			<a class="topbar-link" href="#try">Try it</a>
+		</div>
+
+		<header class="hero">
+			<div class="hero-copy">
+				<p class="eyebrow">Wildfire prep, one text at a time</p>
+				<h1>Someone keeping watch over your home.</h1>
+				<p class="lede">
+					Lookout texts you when a Red Flag Warning reaches your ZIP code. On calmer days it sends
+					one small, practical task to make your home harder to burn, chosen for your roof, deck,
+					trees and vents.
+				</p>
+				<p class="meet">
+					<img src="/img/scout-avatar-sm.jpg" width="44" height="44" alt="" />
+					<span
+						><strong>Meet Scout,</strong> your Lookout. Scout keeps an eye on the forecast and talks
+						you through each job.</span
+					>
+				</p>
+				<div class="cta">
+					<a id="sms-cta" class="button primary is-pending" aria-disabled="true">
+						Text START on iMessage
+					</a>
+					<a href="#try" class="button">Try it here first</a>
+				</div>
+				<p id="sms-note" class="fine">
+					The iMessage number is coming soon. You can try the full conversation below.
+				</p>
+			</div>
+
+			<div class="hero-art">
+				<img
+					class="hero-img"
+					src="/img/scout-hero.jpg"
+					width="900"
+					height="877"
+					alt="Scout, an Australian Shepherd in an orange bandana, sits by a fire lookout tower above a valley of homes."
+				/>
+				<figure class="sample iphone" aria-label="Example Lookout text messages">
+					<div class="iphone-screen">
+						<div class="statusbar" aria-hidden="true">
+							<span>9:41</span>
+							<span class="island"></span>
+							<span class="sb-icons">
+								<svg width="17" height="11" viewBox="0 0 17 11">
+									<rect x="0" y="7" width="3" height="4" rx="1" />
+									<rect x="4.5" y="5" width="3" height="6" rx="1" />
+									<rect x="9" y="2.5" width="3" height="8.5" rx="1" />
+									<rect x="13.5" y="0" width="3" height="11" rx="1" />
+								</svg>
+								<svg width="15" height="11" viewBox="0 0 15 11">
+									<path
+										d="M7.5 2.2c2.1 0 4 .8 5.4 2.1l1.1-1.1A9.2 9.2 0 0 0 7.5.6 9.2 9.2 0 0 0 1 3.2l1.1 1.1A7.6 7.6 0 0 1 7.5 2.2Zm0 3.2c1.2 0 2.3.5 3.2 1.2l1.1-1.1a6 6 0 0 0-8.6 0l1.1 1.1c.9-.7 2-1.2 3.2-1.2Zm0 3.1c-.4 0-.8.2-1.1.5L7.5 10l1.1-1c-.3-.3-.7-.5-1.1-.5Z"
+									/>
+								</svg>
+								<svg width="25" height="12" viewBox="0 0 25 12">
+									<rect
+										x=".5"
+										y=".5"
+										width="21"
+										height="11"
+										rx="3.5"
+										fill="none"
+										stroke="currentColor"
+										opacity=".4"
+									/>
+									<rect x="2" y="2" width="16" height="8" rx="2" />
+									<rect x="22.5" y="4" width="1.8" height="4" rx=".9" opacity=".4" />
+								</svg>
+							</span>
+						</div>
+						<div class="msg-head">
+							<span class="back" aria-hidden="true">‹</span>
+							<img src="/img/scout-avatar-sm.jpg" width="52" height="52" alt="" />
+							<span class="name">Scout · Lookout</span>
+						</div>
+						<ol class="thread">
+							<li class="stamp"><b>Thursday</b> 7:02 AM</li>
+							<li class="them">
+								🔥 Red Flag Warning for Paradise, CA until Thu 6 PM. Today: don't mow, bring in
+								doormats and cushions, keep your phone charged.
+							</li>
+							<li class="stamp"><b>Saturday</b> 10:15 AM</li>
+							<li class="them">
+								Next task: clear the first 5 feet around your walls. Swap bark mulch for gravel.
+							</li>
+							<li class="me">DONE</li>
+							<li class="them">Checked off ✅ That's 3 of 7 done for your home.</li>
+						</ol>
+						<span class="home-bar"></span>
+					</div>
+				</figure>
+			</div>
+		</header>
+
+		<main>
+			<section class="steps" aria-label="How it works">
+				<div>
+					<span class="num">1</span>
+					<h2>Text your ZIP</h2>
+					<p>Lookout checks the National Weather Service for fire weather alerts where you live.</p>
+				</div>
+				<div>
+					<span class="num">2</span>
+					<h2>Answer four questions</h2>
+					<p>Roof, deck and fence, nearby trees, vents. Answer in your own words.</p>
+				</div>
+				<div>
+					<span class="num">3</span>
+					<h2>One task at a time</h2>
+					<p>The fix that matters most for your home comes first. Reply DONE or LATER.</p>
+				</div>
+			</section>
+
+			<section class="zones" aria-labelledby="zones-title">
+				<div class="section-head">
+					<p class="eyebrow">The basics</p>
+					<h2 id="zones-title">Defensible space, in three rings</h2>
+					<p>
+						Most homes lost to wildfire are lit by embers, not by a wall of flame. The goal is to
+						give embers nothing to land on near the house, and to slow any fire that comes through
+						the yard.
+					</p>
+				</div>
+				<div class="zones-body">
+					<svg class="zone-map" viewBox="0 0 400 400" role="img" aria-labelledby="zone-map-title">
+						<title id="zone-map-title">
+							Top-down view of a house with three rings around it: 0 to 5 feet, 5 to 30 feet, and 30
+							to 100 feet. Not to scale.
+						</title>
+						<rect x="10" y="10" width="380" height="380" rx="40" fill="#eef1e6" stroke="#cdd6c3" />
+						<rect x="70" y="70" width="260" height="260" rx="28" fill="#e2eadc" stroke="#b9c8b1" />
+						<rect
+							x="140"
+							y="140"
+							width="120"
+							height="120"
+							rx="12"
+							fill="#fbe9dd"
+							stroke="#e7b48f"
+						/>
+						<rect x="162" y="162" width="76" height="76" rx="4" fill="#5b524a" />
+						<g fill="#7d9a74" opacity=".85">
+							<circle cx="40" cy="45" r="11" />
+							<circle cx="355" cy="60" r="13" />
+							<circle cx="48" cy="350" r="12" />
+							<circle cx="350" cy="345" r="10" />
+							<circle cx="35" cy="200" r="9" />
+							<circle cx="365" cy="205" r="11" />
+							<circle cx="100" cy="105" r="8" />
+							<circle cx="300" cy="300" r="8" />
+							<circle cx="300" cy="100" r="7" />
+						</g>
+						<g
+							font-family="ui-sans-serif, system-ui, sans-serif"
+							font-size="13"
+							font-weight="600"
+							text-anchor="middle"
+						>
+							<text x="200" y="205" fill="#fff" font-size="12">HOME</text>
+							<text x="200" y="155" fill="#b4420f">0–5 ft</text>
+							<text x="200" y="92" fill="#4f6b52">5–30 ft</text>
+							<text x="200" y="32" fill="#6b7f62">30–100 ft</text>
+						</g>
+					</svg>
+					<ol class="zone-list">
+						<li>
+							<span class="swatch z0"></span>
+							<div>
+								<h3>0 to 5 feet: ember-resistant</h3>
+								<p>
+									Nothing that burns against the walls. Gravel or bare soil instead of bark mulch,
+									no doormats or stored wood, clean gutters, meshed vents.
+								</p>
+							</div>
+						</li>
+						<li>
+							<span class="swatch z1"></span>
+							<div>
+								<h3>5 to 30 feet: lean, clean and green</h3>
+								<p>
+									Short, watered grass. Dead plants out. Gaps between shrubs and trees, branches
+									limbed up and kept 10 feet from the roof.
+								</p>
+							</div>
+						</li>
+						<li>
+							<span class="swatch z2"></span>
+							<div>
+								<h3>30 to 100 feet: reduced fuel</h3>
+								<p>
+									Firewood and propane out here. Thin dense brush and keep space between trees so
+									fire stays on the ground.
+								</p>
+							</div>
+						</li>
+					</ol>
+				</div>
+				<p class="fine">
+					Diagram not to scale. Distances follow common CAL FIRE and NFPA Firewise guidance; check
+					your local rules too.
+				</p>
+			</section>
+
+			<section class="tasks" aria-labelledby="tasks-title">
+				<div class="section-head">
+					<p class="eyebrow">Your prep list</p>
+					<h2 id="tasks-title">What Scout will help you do</h2>
+					<p>
+						Lookout picks the order from your answers, so the fix that matters most for your home
+						comes first. One task at a time, nothing overwhelming.
+					</p>
+				</div>
+				<ol class="task-grid">
+					<li>
+						<img src="/img/task-zone0.jpg" width="720" height="540" loading="lazy" alt="" />
+						<h3>Clear the first 5 feet</h3>
+						<p>
+							Embers land against walls first. Swap bark mulch for gravel and move anything that
+							burns.
+						</p>
+					</li>
+					<li>
+						<img src="/img/task-fence.jpg" width="720" height="540" loading="lazy" alt="" />
+						<h3>Break the fence-to-house fuse</h3>
+						<p>
+							A wood fence touching the house carries fire to it. A short metal gate stops that.
+						</p>
+					</li>
+					<li>
+						<img src="/img/task-roof.jpg" width="720" height="540" loading="lazy" alt="" />
+						<h3>Upgrade a wood shake roof</h3>
+						<p>Wood shakes catch embers easily. A Class A roof is the biggest single fix.</p>
+					</li>
+					<li>
+						<img src="/img/task-vents.jpg" width="720" height="540" loading="lazy" alt="" />
+						<h3>Ember-proof your vents</h3>
+						<p>1/8-inch metal mesh keeps embers out of attics and crawlspaces.</p>
+					</li>
+					<li>
+						<img src="/img/task-deck.jpg" width="720" height="540" loading="lazy" alt="" />
+						<h3>Clean under the deck</h3>
+						<p>Embers blow under decks. Clear it out, then close it off with mesh.</p>
+					</li>
+					<li>
+						<img src="/img/task-gutters.jpg" width="720" height="540" loading="lazy" alt="" />
+						<h3>Clear roof and gutters</h3>
+						<p>Dry needles in gutters catch embers right at the roof line.</p>
+					</li>
+					<li>
+						<img src="/img/task-trees.jpg" width="720" height="540" loading="lazy" alt="" />
+						<h3>Limb up nearby trees</h3>
+						<p>Trim branches 6 to 10 feet up so ground fire can't climb to the roof.</p>
+					</li>
+					<li>
+						<img src="/img/task-zone1.jpg" width="720" height="540" loading="lazy" alt="" />
+						<h3>Tidy the 5 to 30 foot zone</h3>
+						<p>Short grass and gaps between plants slow a fire down.</p>
+					</li>
+					<li>
+						<img src="/img/task-firewood.jpg" width="720" height="540" loading="lazy" alt="" />
+						<h3>Move firewood and propane</h3>
+						<p>Keep woodpiles and spare tanks 30 feet from the house.</p>
+					</li>
+					<li>
+						<img src="/img/task-gobag.jpg" width="720" height="540" loading="lazy" alt="" />
+						<h3>Pack a go-bag</h3>
+						<p>Meds, documents, chargers, masks and water, ready by the door.</p>
+					</li>
+				</ol>
+			</section>
+
+			<section id="try" class="try">
+				<div class="try-intro">
+					<h2>Try the conversation</h2>
+					<p>This works exactly like texting Lookout from your phone. Type START and press send.</p>
+				</div>
+
+				<div class="iphone">
+					<div class="iphone-screen">
+						<div class="statusbar" aria-hidden="true">
+							<span>9:41</span>
+							<span class="island"></span>
+							<span class="sb-icons">
+								<svg width="17" height="11" viewBox="0 0 17 11">
+									<rect x="0" y="7" width="3" height="4" rx="1" />
+									<rect x="4.5" y="5" width="3" height="6" rx="1" />
+									<rect x="9" y="2.5" width="3" height="8.5" rx="1" />
+									<rect x="13.5" y="0" width="3" height="11" rx="1" />
+								</svg>
+								<svg width="15" height="11" viewBox="0 0 15 11">
+									<path
+										d="M7.5 2.2c2.1 0 4 .8 5.4 2.1l1.1-1.1A9.2 9.2 0 0 0 7.5.6 9.2 9.2 0 0 0 1 3.2l1.1 1.1A7.6 7.6 0 0 1 7.5 2.2Zm0 3.2c1.2 0 2.3.5 3.2 1.2l1.1-1.1a6 6 0 0 0-8.6 0l1.1 1.1c.9-.7 2-1.2 3.2-1.2Zm0 3.1c-.4 0-.8.2-1.1.5L7.5 10l1.1-1c-.3-.3-.7-.5-1.1-.5Z"
+									/>
+								</svg>
+								<svg width="25" height="12" viewBox="0 0 25 12">
+									<rect
+										x=".5"
+										y=".5"
+										width="21"
+										height="11"
+										rx="3.5"
+										fill="none"
+										stroke="currentColor"
+										opacity=".4"
+									/>
+									<rect x="2" y="2" width="16" height="8" rx="2" />
+									<rect x="22.5" y="4" width="1.8" height="4" rx=".9" opacity=".4" />
+								</svg>
+							</span>
+						</div>
+						<div class="msg-head">
+							<span class="back" aria-hidden="true">‹</span>
+							<img src="/img/scout-avatar-sm.jpg" width="52" height="52" alt="" />
+							<span class="name">Scout · Lookout</span>
+							<button id="reset" class="reset" type="button">Reset</button>
+						</div>
+						<ol id="thread" class="thread" aria-live="polite"></ol>
+						<form id="composer" class="composer" autocomplete="off">
+							<span class="plus" aria-hidden="true">+</span>
+							<div class="field">
+								<label class="sr-only" for="msg">Message</label>
+								<input id="msg" name="msg" placeholder="iMessage" maxlength="500" />
+								<button class="send" type="submit" aria-label="Send">
+									<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+										<path
+											d="M7 12V2M2.5 6.5 7 2l4.5 4.5"
+											stroke="#fff"
+											stroke-width="2"
+											fill="none"
+											stroke-linecap="round"
+											stroke-linejoin="round"
+										/>
+									</svg>
+								</button>
+							</div>
+						</form>
+						<span class="home-bar"></span>
+					</div>
+				</div>
+
+				<aside class="side">
+					<h3>Live model</h3>
+					<p id="badge" class="badge">No AI call yet. Send START to begin.</p>
+					<h3>Last 5 messages, redacted</h3>
+					<ol id="mirror" class="mirror"></ol>
+					<p class="fine">
+						Phone numbers, emails and street addresses are removed. People appear only as a short
+						anonymous ID.
+					</p>
+				</aside>
+			</section>
+		</main>
+
+		<footer>
+			<p>
+				Fire weather alerts come from the National Weather Service. Lookout gives general
+				preparation guidance. In an emergency, follow local officials and call 911.
+			</p>
+		</footer>
+
+		<script type="module" src="/app.js"></script>
+	</body>
+</html>

@@ -1,0 +1,277 @@
+// The Lookout conversation: START -> ZIP -> home questions -> one prep task at a time.
+// Channel-agnostic: the web tester and the Linq webhook both call handleMessage().
+
+import {
+	clearTasks,
+	ensureSchema,
+	getUser,
+	logTurn,
+	saveUser,
+	setTaskStatus,
+	taskStatuses,
+	type User,
+} from "./db.ts";
+import { fireAlertsAt, findZip, shortTime, zipToPlace, type FireAlert } from "./fireWeather.ts";
+import { chat, type NebiusConfig, type Telemetry } from "./nebius.ts";
+import { redact } from "./privacy.ts";
+import {
+	describeProfile,
+	extractProfile,
+	keywordProfile,
+	nextQuestion,
+	type Profile,
+} from "./profile.ts";
+import { rankTasks, taskByKey, type Task } from "./tasks.ts";
+
+export interface BrainContext {
+	db: D1Database;
+	nebius: NebiusConfig;
+}
+
+export interface BrainResult {
+	replies: string[];
+	telemetry: Telemetry[];
+}
+
+const TASK_FOOTER = "Reply DONE when it's finished, or LATER to skip it for now.";
+
+const HELP =
+	"Lookout commands: STATUS (fire weather now), TASK (your current prep task), DONE, LATER, REDO (re-answer home questions), STOP (unsubscribe). Or just ask me a fire-prep question.";
+
+const WELCOME =
+	"🐾 Hi, I'm Scout from Lookout. I'll text you when a Red Flag Warning or Fire Weather Watch hits your area, and walk you through one quick fire-prep task at a time for your home. What's your ZIP code?";
+
+class Turn {
+	replies: string[] = [];
+	telemetry: Telemetry[] = [];
+	say(...texts: string[]) {
+		this.replies.push(...texts);
+	}
+	track(t: Telemetry) {
+		this.telemetry.push(t);
+	}
+}
+
+export async function handleMessage(
+	ctx: BrainContext,
+	userId: string,
+	rawText: string,
+): Promise<BrainResult> {
+	await ensureSchema(ctx.db);
+	const text = rawText.trim().slice(0, 500);
+	const cmd = text.toUpperCase().replace(/[^A-Z]/g, "");
+	const turn = new Turn();
+
+	let user = await getUser(ctx.db, userId);
+	await logTurn(ctx.db, userId, "in", redact(text));
+
+	if (cmd === "STOP" || cmd === "UNSUBSCRIBE") {
+		if (user) await saveUser(ctx.db, { ...user, state: "stopped" });
+		turn.say("You're unsubscribed and won't get any more texts. Text START anytime to come back.");
+	} else if (!user || (user.state === "stopped" && cmd === "START")) {
+		user = user
+			? { ...user, state: user.zip && !nextQuestion(user.profile) ? "active" : "ask_zip" }
+			: newUser(userId);
+		await saveUser(ctx.db, user);
+		if (user.state === "active")
+			turn.say(`Welcome back! I'm watching ${user.place} again. ${HELP}`);
+		else turn.say(WELCOME);
+	} else if (user.state === "stopped") {
+		turn.say("You're unsubscribed. Text START to turn Lookout back on.");
+	} else if (cmd === "HELP") {
+		turn.say(HELP);
+	} else if (user.state === "ask_zip") {
+		await onZip(ctx, user, text, turn);
+	} else if (user.state === "onboarding") {
+		await onAnswer(ctx, user, text, turn);
+	} else {
+		await onActive(ctx, user, text, cmd, turn);
+	}
+
+	for (const [i, reply] of turn.replies.entries()) {
+		await logTurn(
+			ctx.db,
+			userId,
+			"out",
+			redact(reply),
+			i === turn.replies.length - 1 ? turn.telemetry.at(-1) : null,
+		);
+	}
+	return { replies: turn.replies, telemetry: turn.telemetry };
+}
+
+function newUser(id: string): User {
+	return {
+		id,
+		state: "ask_zip",
+		zip: null,
+		place: null,
+		lat: null,
+		lon: null,
+		profile: {},
+		current_task: null,
+	};
+}
+
+async function onZip(ctx: BrainContext, user: User, text: string, turn: Turn) {
+	const zip = findZip(text);
+	if (!zip) {
+		turn.say("I need a 5-digit US ZIP code to watch your area. What's yours?");
+		return;
+	}
+	const place = await zipToPlace(zip);
+	if (!place) {
+		turn.say(`I couldn't find ZIP ${zip}. Can you double-check it?`);
+		return;
+	}
+	const updated: User = { ...user, ...place, place: place.name, state: "onboarding" };
+	await saveUser(ctx.db, updated);
+
+	turn.say(`Got it: ${place.name}. ${await statusLine(place.lat, place.lon)}`);
+	const q = nextQuestion(updated.profile);
+	turn.say(`4 quick questions so I can tailor your prep list to your home. ${q?.text ?? ""}`);
+}
+
+async function onAnswer(ctx: BrainContext, user: User, text: string, turn: Turn) {
+	const q = nextQuestion(user.profile);
+	let found: Profile;
+	try {
+		const r = await extractProfile(ctx.nebius, text, q?.text ?? null);
+		turn.track(r.telemetry);
+		found = r.found;
+	} catch (err) {
+		console.error("extractProfile failed", err);
+		found = keywordProfile(text, q?.fields ?? []);
+	}
+
+	const profile = { ...user.profile, ...found };
+	const next = nextQuestion(profile);
+	if (Object.keys(found).length === 0 && next) {
+		turn.say(`Sorry, I didn't catch that. ${next.text}`);
+		return;
+	}
+	if (next) {
+		await saveUser(ctx.db, { ...user, profile });
+		turn.say(next.text);
+		return;
+	}
+
+	const done: User = { ...user, profile, state: "active" };
+	turn.say(
+		`Thanks! Your home: ${describeProfile(profile)}. I'll text you if fire weather hits ${user.place}.`,
+	);
+	await sendNextTask(ctx, done, turn, "Your top prep task");
+}
+
+async function onActive(ctx: BrainContext, user: User, text: string, cmd: string, turn: Turn) {
+	if (cmd === "DONE" || cmd === "DID" || cmd === "FINISHED") {
+		if (user.current_task) await setTaskStatus(ctx.db, user.id, user.current_task, "done");
+		const title = user.current_task ? taskByKey(user.current_task)?.title : null;
+		turn.say(title ? `Nice work: "${title}" is checked off. ✅` : "Nice work. ✅");
+		await sendNextTask(ctx, user, turn, "Next task");
+	} else if (cmd === "LATER" || cmd === "SKIP" || cmd === "NEXT") {
+		if (user.current_task) await setTaskStatus(ctx.db, user.id, user.current_task, "later");
+		await sendNextTask(ctx, user, turn, "No problem, I'll come back to it. Next one");
+	} else if (cmd === "TASK" || cmd === "TODO") {
+		const task = user.current_task ? taskByKey(user.current_task) : null;
+		if (task) await sayTask(ctx, user, task, turn, "Your current task");
+		else await sendNextTask(ctx, user, turn, "Your next task");
+	} else if (cmd === "STATUS" || cmd === "ALERT" || cmd === "ALERTS" || cmd === "FIRE") {
+		turn.say(`${user.place}: ${await statusLine(user.lat ?? 0, user.lon ?? 0)}`);
+	} else if (cmd === "REDO" || cmd === "RESET") {
+		await clearTasks(ctx.db, user.id);
+		const reset: User = { ...user, profile: {}, current_task: null, state: "onboarding" };
+		await saveUser(ctx.db, reset);
+		turn.say(`Let's redo your home questions. ${nextQuestion({})?.text ?? ""}`);
+	} else {
+		await answerQuestion(ctx, user, text, turn);
+	}
+}
+
+async function sendNextTask(ctx: BrainContext, user: User, turn: Turn, lead: string) {
+	const statuses = await taskStatuses(ctx.db, user.id);
+	// Skip done tasks; skip "later" ones too unless they're all that's left.
+	let candidates = rankTasks(user.profile, new Set(statuses.keys()));
+	if (candidates.length === 0) {
+		const doneOnly = new Set([...statuses].filter(([, s]) => s === "done").map(([k]) => k));
+		candidates = rankTasks(user.profile, doneOnly).filter((t) => t.key !== user.current_task);
+	}
+	const task = candidates[0];
+	if (!task) {
+		await saveUser(ctx.db, { ...user, current_task: null });
+		turn.say(
+			"🎉 That's every task on your list. I'll keep watching for fire weather and text you if it changes.",
+		);
+		return;
+	}
+	await saveUser(ctx.db, { ...user, current_task: task.key });
+	await sayTask(ctx, user, task, turn, lead);
+}
+
+const TASK_SYSTEM = `You write one text message as Scout from Lookout, a wildfire-prep texting service. Scout is calm, warm and practical; no dog puns.
+Rewrite the given prep task for this specific home. Keep the concrete action and the reason, plain and friendly.
+Under 280 characters. Plain text, no markdown, no hashtags, at most one emoji. Do not add a sign-off or instructions on how to reply.
+Use only the facts given. Do not invent measurements, products or prices.`;
+
+async function sayTask(ctx: BrainContext, user: User, task: Task, turn: Turn, lead: string) {
+	let body = `${task.title}: ${task.action} Why: ${task.why}`;
+	try {
+		const r = await chat(
+			ctx.nebius,
+			[
+				{ role: "system", content: TASK_SYSTEM },
+				{
+					role: "user",
+					content: `Home: ${describeProfile(user.profile)}\nLocation: ${user.place}\nTask: ${task.title}\nAction: ${task.action}\nWhy: ${task.why}`,
+				},
+			],
+			{ maxTokens: 160 },
+		);
+		turn.track(r.telemetry);
+		if (r.text) body = r.text;
+	} catch (err) {
+		console.error("task rewrite failed", err);
+	}
+	turn.say(`${lead}: ${body}\n\n${TASK_FOOTER}`);
+}
+
+const QA_SYSTEM = `You are Scout, the friendly, calm and knowledgeable Australian Shepherd who runs Lookout, a wildfire-prep texting service for US homeowners. Speak plainly like a capable neighbor; no dog puns or barking.
+Answer in one text under 320 characters, plain text, no markdown.
+Stick to wildfire safety, defensible space, home hardening and fire weather. If asked about something else, say you only help with fire prep.
+Never invent alerts, evacuation orders or local rules. For evacuations, tell people to follow local officials and 911 for emergencies.`;
+
+async function answerQuestion(ctx: BrainContext, user: User, text: string, turn: Turn) {
+	const task = user.current_task ? taskByKey(user.current_task) : null;
+	try {
+		const r = await chat(
+			ctx.nebius,
+			[
+				{ role: "system", content: QA_SYSTEM },
+				{
+					role: "user",
+					content: `Home: ${describeProfile(user.profile)} in ${user.place}. Current task: ${task?.title ?? "none"}.\nQuestion: ${text}`,
+				},
+			],
+			{ maxTokens: 180 },
+		);
+		turn.track(r.telemetry);
+		turn.say(r.text || HELP);
+	} catch (err) {
+		console.error("answerQuestion failed", err);
+		turn.say(`I couldn't answer that right now. ${HELP}`);
+	}
+}
+
+export function alertLine(alerts: FireAlert[]): string {
+	if (alerts.length === 0) return "No fire weather alerts there right now.";
+	return alerts.map((a) => `🔥 ${a.event} in effect until ${shortTime(a.ends)}.`).join(" ");
+}
+
+async function statusLine(lat: number, lon: number): Promise<string> {
+	try {
+		return alertLine(await fireAlertsAt(lat, lon));
+	} catch (err) {
+		console.error("fire alert lookup failed", err);
+		return "I couldn't reach the National Weather Service just now, but I'll keep checking.";
+	}
+}
