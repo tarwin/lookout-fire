@@ -10,6 +10,11 @@
 		/>
 		<meta name="theme-color" content="#f7f3ec" />
 		<link rel="stylesheet" href="/style.css" />
+		<script
+			src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
+			async
+			defer
+		></script>
 	</head>
 	<body>
 		<div class="topbar">
@@ -274,6 +279,7 @@
 				<div class="try-intro">
 					<h2>Try the conversation</h2>
 					<p>This works exactly like texting Lookout from your phone. Type START and press send.</p>
+					<div id="turnstile" class="turnstile-slot"></div>
 				</div>
 
 				<div class="iphone">

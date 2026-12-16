@@ -14,6 +14,10 @@ export default defineConfig({
 			NEBIUS_API_KEY: bindings.secret(),
 			NEBIUS_MODEL_ID: bindings.secret(),
 			HASH_SECRET: bindings.secret(),
+			TURNSTILE_SECRET: bindings.secret(),
+			// Comma-separated frontend hostnames accepted from Turnstile siteverify, set per environment:
+			// localhost in .dev.vars, the real domain in production.
+			TURNSTILE_HOSTNAMES: bindings.secret(),
 		},
 		// Fire alert sweep every 10 minutes.
 		triggers: [triggers.scheduled({ schedule: "*/10 * * * *" })],

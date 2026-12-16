@@ -17,13 +17,82 @@ if (LINQ_NUMBER) {
 	document.querySelector("#sms-note").textContent = "Opens Messages with START ready to send.";
 }
 
-function session() {
-	let id = localStorage.getItem("lookout-session");
-	if (!id) {
-		id = crypto.randomUUID();
-		localStorage.setItem("lookout-session", id);
+// --- Turnstile-backed chat session -------------------------------------------------
+// The page proves it's a real browser once (Turnstile), and the server hands back a signed
+// session that every message carries. Turnstile runs on demand and is usually invisible.
+const TURNSTILE_SITEKEY = "0x4AAAAAAGyQdRhQ_0XB-cxq";
+const SESSION_KEY = "lookout-chat";
+let widgetId = null;
+let pendingToken = null;
+
+function whenTurnstile() {
+	return new Promise((resolve, reject) => {
+		const started = Date.now();
+		(function poll() {
+			if (window.turnstile) return resolve(window.turnstile);
+			if (Date.now() - started > 15000) return reject(new Error("bot check didn't load"));
+			setTimeout(poll, 100);
+		})();
+	});
+}
+
+async function turnstileToken() {
+	const ts = await whenTurnstile();
+	if (widgetId === null) {
+		widgetId = ts.render("#turnstile", {
+			sitekey: TURNSTILE_SITEKEY,
+			action: "chat",
+			execution: "execute",
+			appearance: "interaction-only",
+			callback: (token) => pendingToken?.resolve(token),
+			"error-callback": () => pendingToken?.reject(new Error("bot check failed")),
+			"expired-callback": () => ts.reset(widgetId),
+		});
+	} else {
+		ts.reset(widgetId); // tokens are single-use
 	}
-	return id;
+	const token = new Promise((resolve, reject) => (pendingToken = { resolve, reject }));
+	ts.execute(widgetId);
+	return token;
+}
+
+function storedSession() {
+	try {
+		const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+		return s && s.expiresAt * 1000 - Date.now() > 60_000 ? s.session : null;
+	} catch {
+		return null;
+	}
+}
+
+async function session() {
+	const existing = storedSession();
+	if (existing) return existing;
+	const token = await turnstileToken();
+	const res = await fetch("/api/session", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ turnstile: token }),
+	});
+	const data = await res.json();
+	if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+	localStorage.setItem(SESSION_KEY, JSON.stringify(data));
+	return data.session;
+}
+
+async function askBrain(text, retry = true) {
+	const res = await fetch("/api/brain", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ session: await session(), text }),
+	});
+	const data = await res.json();
+	if (res.status === 401 && data.needsSession && retry) {
+		localStorage.removeItem(SESSION_KEY);
+		return askBrain(text, false);
+	}
+	if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+	return data;
 }
 
 function add(cls, text) {
@@ -69,14 +138,8 @@ async function send(text) {
 	const typing = typingBubble();
 	input.disabled = true;
 	try {
-		const res = await fetch("/api/brain", {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ session: session(), text }),
-		});
-		const data = await res.json();
+		const data = await askBrain(text);
 		typing.remove();
-		if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 		for (const reply of data.replies) add("them", reply);
 		const last = data.telemetry.at(-1);
 		if (last) {
@@ -121,7 +184,7 @@ form.addEventListener("submit", (e) => {
 });
 
 document.querySelector("#reset").addEventListener("click", () => {
-	localStorage.removeItem("lookout-session");
+	localStorage.removeItem(SESSION_KEY);
 	thread.replaceChildren();
 	stamp();
 	add("meta", "New chat. Send START to begin.");

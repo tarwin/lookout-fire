@@ -1013,3 +1013,7 @@ footer {
 		left: 12px;
 	}
 }
+
+.turnstile-slot:not(:empty) {
+	margin-top: 12px;
+}

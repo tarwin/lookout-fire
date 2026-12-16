@@ -1,8 +1,13 @@
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { keywordProfile } from "../src/lib/profile.ts";
 import { ipBucket, redact } from "../src/lib/privacy.ts";
 import { rankTasks } from "../src/lib/tasks.ts";
+import { signSession, verifySession } from "../src/lib/turnstile.ts";
+
+async function newSession(): Promise<string> {
+	return (await signSession(env.HASH_SECRET)).session;
+}
 
 interface BrainReply {
 	replies: string[];
@@ -28,7 +33,7 @@ describe("api", () => {
 	});
 
 	it("runs START -> ZIP -> questions -> task -> DONE", async () => {
-		const s = `test-${crypto.randomUUID()}`;
+		const s = await newSession();
 		expect((await say(s, "START")).replies[0]).toMatch(/ZIP/);
 
 		const zip = await say(s, "95814");
@@ -50,7 +55,7 @@ describe("api", () => {
 	});
 
 	it("mirrors turns with no raw contact details", async () => {
-		const s = `test-${crypto.randomUUID()}`;
+		const s = await newSession();
 		await say(s, "START");
 		await say(s, "call me at 415-555-0123 or me@example.com");
 		const res = await exports.default.fetch("https://lookout.test/api/turns");
@@ -61,9 +66,40 @@ describe("api", () => {
 	});
 });
 
+describe("sessions and turnstile", () => {
+	it("rejects chat without a signed session", async () => {
+		for (const session of ["made-up", `${crypto.randomUUID()}.9999999999.deadbeef`, undefined]) {
+			const res = await exports.default.fetch("https://lookout.test/api/brain", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ session, text: "START" }),
+			});
+			expect(res.status).toBe(401);
+		}
+	});
+
+	it("rejects a fake Turnstile token", async () => {
+		const res = await exports.default.fetch("https://lookout.test/api/session", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ turnstile: "XXXX.DUMMY.TOKEN.XXXX" }),
+		});
+		expect(res.status).toBe(403);
+	});
+
+	it("verifies its own sessions and rejects tampering and expiry", async () => {
+		const { session } = await signSession(env.HASH_SECRET);
+		expect(await verifySession(env.HASH_SECRET, session)).toMatch(/^[0-9a-f-]{36}$/);
+		expect(await verifySession(env.HASH_SECRET, `${session.slice(0, -1)}0`)).toBeNull();
+		expect(await verifySession("other-secret", session)).toBeNull();
+		const old = await signSession(env.HASH_SECRET, crypto.randomUUID(), -10);
+		expect(await verifySession(env.HASH_SECRET, old.session)).toBeNull();
+	});
+});
+
 describe("abuse limits", () => {
 	it("rate-limits one browser session", async () => {
-		const s = `test-${crypto.randomUUID()}`;
+		const s = await newSession();
 		let last = 200;
 		for (let i = 0; i < 27; i++) {
 			const res = await exports.default.fetch("https://lookout.test/api/brain", {

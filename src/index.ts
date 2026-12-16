@@ -7,6 +7,7 @@ import { allow, ensureSchema, pruneRateLimits, recentTurns } from "./lib/db.ts";
 import { fireAlertsAt } from "./lib/fireWeather.ts";
 import { DEFAULT_BASE_URL } from "./lib/nebius.ts";
 import { hashPerson, ipBucket, redact } from "./lib/privacy.ts";
+import { signSession, verifySession, verifyTurnstile } from "./lib/turnstile.ts";
 
 /** Secrets deployed as the placeholder "unset" count as missing, so Lookout uses its fallback. */
 function secret(value: string | undefined): string {
@@ -36,10 +37,38 @@ const WEB_LIMITS = {
 	perIpWindow: 40,
 	perSessionWindow: 25,
 	perIpDay: 150,
+	newSessionsPerIpWindow: 10,
 	// Shared daily model budget for the web tester. Past it, Lookout still answers,
 	// using the keyword fallback instead of the model, so one visitor can't shut it off for everyone.
 	modelPerDay: 2000,
 };
+
+/** Exchanges a Turnstile token for a signed chat session. */
+async function newSession(request: Request): Promise<Response> {
+	let body: { turnstile?: unknown };
+	try {
+		body = await request.json();
+	} catch {
+		return json({ error: 'Send JSON: { "turnstile": "<token>" }' }, 400);
+	}
+	await ensureSchema(env.DB);
+	const rawIp = request.headers.get("CF-Connecting-IP");
+	const ipKey = await hashPerson(env.HASH_SECRET, `ip:${ipBucket(rawIp ?? "unknown")}`);
+	if (
+		!(await allow(env.DB, `sess:${ipKey}`, WEB_LIMITS.newSessionsPerIpWindow, WEB_LIMITS.windowSec))
+	) {
+		return json({ error: "Too many new chats from here. Try again in a few minutes." }, 429);
+	}
+	const ok = await verifyTurnstile({
+		secret: env.TURNSTILE_SECRET,
+		token: body.turnstile,
+		ip: rawIp,
+		hostnames: env.TURNSTILE_HOSTNAMES,
+	});
+	if (!ok)
+		return json({ error: "Couldn't verify this browser. Refresh the page and try again." }, 403);
+	return json(await signSession(env.HASH_SECRET));
+}
 
 async function brain(request: Request): Promise<Response> {
 	let body: { session?: unknown; text?: unknown };
@@ -48,9 +77,10 @@ async function brain(request: Request): Promise<Response> {
 	} catch {
 		return json({ error: 'Send JSON: { "session": "...", "text": "START" }' }, 400);
 	}
-	const session = typeof body.session === "string" ? body.session.slice(0, 64) : "";
 	const text = typeof body.text === "string" ? body.text.slice(0, 500) : "";
-	if (!session || !text.trim()) return json({ error: "session and text are required" }, 400);
+	if (!text.trim()) return json({ error: "text is required" }, 400);
+	const session = await verifySession(env.HASH_SECRET, body.session);
+	if (!session) return json({ error: "Chat session missing or expired.", needsSession: true }, 401);
 
 	// The web tester spends real model tokens, so cap it per visitor and per session.
 	await ensureSchema(env.DB);
@@ -157,6 +187,8 @@ export default {
 		try {
 			if (url.pathname === "/api/health") return await health();
 			if (url.pathname === "/api/turns" && request.method === "GET") return await turns();
+			if (url.pathname === "/api/session" && request.method === "POST")
+				return await newSession(request);
 			if (url.pathname === "/api/brain" && request.method === "POST") return await brain(request);
 			if (url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404);
 		} catch (err) {
