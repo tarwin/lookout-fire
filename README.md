@@ -8,7 +8,7 @@ Wildfire prep, one text at a time. Text START, send your ZIP, answer four quick 
 - **Home profile**: free-text answers ("metal roof, deck but the fence isn't attached") are turned into structured JSON by an open model on **Nebius Token Factory** (`src/lib/profile.ts`).
 - **Tailored tasks**: ten prep tasks ranked for that home (`src/lib/tasks.ts`); Nebius rewrites each one for the specific house. Reply DONE or LATER.
 - **Runtime proof**: every Nebius call returns model, latency and tokens/sec (`src/lib/nebius.ts`), shown live on the companion page.
-- **Privacy**: people are stored only as an HMAC hash; phone numbers, emails and street addresses are redacted before anything reaches `/api/turns`.
+- **Privacy**: people are stored only as an HMAC hash; phone numbers, emails and street addresses are redacted before anything reaches `/api/turns`. Texting DELETE, then YES, erases everything stored about that person.
 
 ## Stack
 

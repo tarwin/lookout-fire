@@ -138,6 +138,36 @@ describe("linq webhook", () => {
 		expect(raw?.n).toBe(0);
 	});
 
+	it("erases everything after DELETE then YES, and only then", async () => {
+		const from = "+15550006666";
+		const id = await hashPerson(env.HASH_SECRET, `phone:${from}`);
+		const count = async (sql: string) =>
+			(await env.DB.prepare(sql).bind(id).first<{ n: number }>())?.n ?? 0;
+		await deliver(linqEvent(from, "START"));
+		await outgoingFor(from, 1);
+		await deliver(linqEvent(from, "95814"));
+		await outgoingFor(from, 3);
+		// YES without a DELETE first does not erase anything.
+		await deliver(linqEvent(from, "yes"));
+		await outgoingFor(from, 4);
+		expect(await count("SELECT COUNT(*) AS n FROM users WHERE id = ?")).toBe(1);
+
+		await deliver(linqEvent(from, "DELETE"));
+		expect((await outgoingFor(from, 5)).at(-1)).toContain("Reply YES");
+		await deliver(linqEvent(from, "Yes!"));
+		for (let i = 0; i < 50 && (await count("SELECT COUNT(*) AS n FROM users WHERE id = ?")); i++) {
+			await new Promise((r) => setTimeout(r, 50));
+		}
+		for (const t of [
+			"users WHERE id",
+			"turns WHERE user_id",
+			"task_progress WHERE user_id",
+			"linq_chats WHERE user_id",
+		]) {
+			expect(await count(`SELECT COUNT(*) AS n FROM ${t} = ?`)).toBe(0);
+		}
+	});
+
 	it("keeps iMessage conversations out of the public mirror", async () => {
 		await deliver(linqEvent("+15550005555", "START"));
 		await outgoingFor("+15550005555", 1);
@@ -203,7 +233,8 @@ describe("sessions and turnstile", () => {
 	it("verifies its own sessions and rejects tampering and expiry", async () => {
 		const { session } = await signSession(env.HASH_SECRET);
 		expect(await verifySession(env.HASH_SECRET, session)).toMatch(/^[0-9a-f-]{36}$/);
-		expect(await verifySession(env.HASH_SECRET, `${session.slice(0, -1)}0`)).toBeNull();
+		const flipped = `${session.slice(0, -1)}${session.endsWith("0") ? "1" : "0"}`;
+		expect(await verifySession(env.HASH_SECRET, flipped)).toBeNull();
 		expect(await verifySession("other-secret", session)).toBeNull();
 		const old = await signSession(env.HASH_SECRET, crypto.randomUUID(), -10);
 		expect(await verifySession(env.HASH_SECRET, old.session)).toBeNull();

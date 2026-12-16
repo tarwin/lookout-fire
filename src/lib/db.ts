@@ -133,6 +133,29 @@ export async function clearTasks(db: D1Database, userId: string): Promise<void> 
 	await db.prepare("DELETE FROM task_progress WHERE user_id = ?").bind(userId).run();
 }
 
+/** The person's most recent incoming message, before the current one is logged. */
+export async function lastInbound(
+	db: D1Database,
+	userId: string,
+): Promise<{ text: string; created_at: number } | null> {
+	return db
+		.prepare(
+			"SELECT text, created_at FROM turns WHERE user_id = ? AND direction = 'in' ORDER BY id DESC LIMIT 1",
+		)
+		.bind(userId)
+		.first<{ text: string; created_at: number }>();
+}
+
+/** Erases everything stored about a person. Rate-limit counters expire on their own. */
+export async function eraseUser(db: D1Database, userId: string): Promise<void> {
+	const tables = ["users", "task_progress", "turns", "alerts_sent", "outbox", "linq_chats"];
+	await db.batch(
+		tables.map((t) =>
+			db.prepare(`DELETE FROM ${t} WHERE ${t === "users" ? "id" : "user_id"} = ?`).bind(userId),
+		),
+	);
+}
+
 export async function logTurn(
 	db: D1Database,
 	userId: string,

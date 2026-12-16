@@ -4,7 +4,9 @@
 import {
 	clearTasks,
 	ensureSchema,
+	eraseUser,
 	getUser,
+	lastInbound,
 	logTurn,
 	saveUser,
 	setTaskStatus,
@@ -36,7 +38,7 @@ export interface BrainResult {
 const TASK_FOOTER = "Reply DONE when it's finished, or LATER to skip it for now.";
 
 const HELP =
-	"Lookout commands: STATUS (fire weather now), TASK (your current prep task), DONE, LATER, REDO (re-answer home questions), STOP (unsubscribe). Or just ask me a fire-prep question.";
+	"Lookout commands: STATUS (fire weather now), TASK (your current prep task), DONE, LATER, REDO (re-answer home questions), STOP (unsubscribe), DELETE (erase your data). Or just ask me a fire-prep question.";
 
 const WELCOME =
 	"🐾 Hi, I'm Scout from Lookout. I'll text you when a Red Flag Warning or Fire Weather Watch hits your area, and walk you through one quick fire-prep task at a time for your home. What's your ZIP code?";
@@ -51,6 +53,14 @@ class Turn {
 		this.telemetry.push(t);
 	}
 }
+
+const DELETE_CONFIRM_MS = 10 * 60 * 1000;
+
+const DELETE_PROMPT =
+	"This erases everything Lookout has about you: your ZIP, your home answers, task progress and our messages. You'll stop getting alerts. Reply YES to erase it all. Anything else keeps it.";
+
+const DELETED =
+	"Done. Everything Lookout had about you is erased. Text START anytime to begin fresh.";
 
 /** Carrier-standard opt-out words. These always work, even past rate limits. */
 export const STOP_WORDS = new Set(["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"]);
@@ -75,9 +85,24 @@ export async function handleMessage(
 	const turn = new Turn();
 
 	let user = await getUser(ctx.db, userId);
+	const previous = await lastInbound(ctx.db, userId);
+
+	// DELETE, then YES within 10 minutes: erase everything and log nothing afterwards.
+	if (
+		cmd === "YES" &&
+		previous &&
+		normalise(previous.text).cmd === "DELETE" &&
+		Date.now() - previous.created_at < DELETE_CONFIRM_MS
+	) {
+		await eraseUser(ctx.db, userId);
+		return { replies: [DELETED], telemetry: [] };
+	}
+
 	await logTurn(ctx.db, userId, "in", redact(text));
 
-	if (STOP_WORDS.has(cmd)) {
+	if (cmd === "DELETE") {
+		turn.say(DELETE_PROMPT);
+	} else if (STOP_WORDS.has(cmd)) {
 		if (user) await saveUser(ctx.db, { ...user, state: "stopped" });
 		turn.say("You're unsubscribed and won't get any more texts. Text START anytime to come back.");
 	} else if (!user || (user.state === "stopped" && cmd === "START")) {
