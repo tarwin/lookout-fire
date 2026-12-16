@@ -6,7 +6,7 @@ import { alertLine, handleMessage, type BrainContext } from "./lib/brain.ts";
 import { allow, ensureSchema, pruneRateLimits, recentTurns } from "./lib/db.ts";
 import { fireAlertsAt } from "./lib/fireWeather.ts";
 import { DEFAULT_BASE_URL } from "./lib/nebius.ts";
-import { hashPerson, redact } from "./lib/privacy.ts";
+import { hashPerson, ipBucket, redact } from "./lib/privacy.ts";
 
 function context(): BrainContext {
 	return {
@@ -26,7 +26,15 @@ function json(data: unknown, status = 200): Response {
 	});
 }
 
-const WEB_LIMITS = { windowSec: 600, perIp: 40, perSession: 25, perDay: 2000 };
+const WEB_LIMITS = {
+	windowSec: 600,
+	perIpWindow: 40,
+	perSessionWindow: 25,
+	perIpDay: 150,
+	// Shared daily model budget for the web tester. Past it, Lookout still answers,
+	// using the keyword fallback instead of the model, so one visitor can't shut it off for everyone.
+	modelPerDay: 2000,
+};
 
 async function brain(request: Request): Promise<Response> {
 	let body: { session?: unknown; text?: unknown };
@@ -36,18 +44,18 @@ async function brain(request: Request): Promise<Response> {
 		return json({ error: 'Send JSON: { "session": "...", "text": "START" }' }, 400);
 	}
 	const session = typeof body.session === "string" ? body.session.slice(0, 64) : "";
-	const text = typeof body.text === "string" ? body.text : "";
+	const text = typeof body.text === "string" ? body.text.slice(0, 500) : "";
 	if (!session || !text.trim()) return json({ error: "session and text are required" }, 400);
 
-	// The web tester spends real model tokens, so cap it per visitor, per session and overall.
+	// The web tester spends real model tokens, so cap it per visitor and per session.
 	await ensureSchema(env.DB);
-	const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+	const ip = ipBucket(request.headers.get("CF-Connecting-IP") ?? "unknown");
 	const ipKey = await hashPerson(env.HASH_SECRET, `ip:${ip}`);
 	const userId = await hashPerson(env.HASH_SECRET, `web:${session}`);
 	const allowed =
-		(await allow(env.DB, `ip:${ipKey}`, WEB_LIMITS.perIp, WEB_LIMITS.windowSec)) &&
-		(await allow(env.DB, `s:${userId}`, WEB_LIMITS.perSession, WEB_LIMITS.windowSec)) &&
-		(await allow(env.DB, "web:all", WEB_LIMITS.perDay, 86_400));
+		(await allow(env.DB, `ip:${ipKey}`, WEB_LIMITS.perIpWindow, WEB_LIMITS.windowSec)) &&
+		(await allow(env.DB, `ipday:${ipKey}`, WEB_LIMITS.perIpDay, 86_400)) &&
+		(await allow(env.DB, `s:${userId}`, WEB_LIMITS.perSessionWindow, WEB_LIMITS.windowSec));
 	if (!allowed) {
 		return json(
 			{
@@ -57,8 +65,12 @@ async function brain(request: Request): Promise<Response> {
 			429,
 		);
 	}
+	const ctx = context();
+	if (!(await allow(env.DB, "web:model", WEB_LIMITS.modelPerDay, 86_400))) {
+		ctx.nebius = { ...ctx.nebius, apiKey: "" }; // budget spent: keyword fallback, no model calls
+	}
 	const started = Date.now();
-	const result = await handleMessage(context(), userId, text);
+	const result = await handleMessage(ctx, userId, text);
 	return json({ ...result, totalMs: Date.now() - started });
 }
 

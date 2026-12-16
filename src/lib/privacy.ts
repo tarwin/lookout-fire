@@ -26,3 +26,18 @@ const STREET =
 export function redact(text: string): string {
 	return text.replace(EMAIL, "[email]").replace(PHONE, "[phone]").replace(STREET, "[address]");
 }
+
+/** Rate-limit key for an IP. IPv6 is grouped by /64, since one user usually controls a whole /64. */
+export function ipBucket(ip: string): string {
+	if (!ip.includes(":")) return ip;
+	const [head = "", tail = ""] = ip.split("::");
+	const h = head ? head.split(":") : [];
+	const t = tail ? tail.split(":") : [];
+	const full = ip.includes("::")
+		? [...h, ...Array<string>(8 - h.length - t.length).fill("0"), ...t]
+		: h;
+	return `${full
+		.slice(0, 4)
+		.map((g) => g.toLowerCase().replace(/^0+(?=.)/, ""))
+		.join(":")}::/64`;
+}

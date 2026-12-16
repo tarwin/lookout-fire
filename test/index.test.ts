@@ -1,7 +1,7 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { keywordProfile } from "../src/lib/profile.ts";
-import { redact } from "../src/lib/privacy.ts";
+import { ipBucket, redact } from "../src/lib/privacy.ts";
 import { rankTasks } from "../src/lib/tasks.ts";
 
 interface BrainReply {
@@ -74,6 +74,15 @@ describe("abuse limits", () => {
 			last = res.status;
 		}
 		expect(last).toBe(429);
+	});
+});
+
+describe("ip buckets", () => {
+	it("groups IPv6 by /64 and keeps IPv4 whole", () => {
+		expect(ipBucket("203.0.113.9")).toBe("203.0.113.9");
+		expect(ipBucket("2001:db8:1:2:aaaa::1")).toBe("2001:db8:1:2::/64");
+		expect(ipBucket("2001:db8:1:2:bbbb:cccc:dddd:eeee")).toBe("2001:db8:1:2::/64");
+		expect(ipBucket("2001:db8::5")).toBe("2001:db8:0:0::/64");
 	});
 });
 
