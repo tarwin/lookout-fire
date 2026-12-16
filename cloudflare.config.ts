@@ -7,6 +7,7 @@ export default defineConfig({
 		compatibilityDate: "2026-12-08",
 		entrypoint,
 		observability: { enabled: true },
+		domains: ["helpscoutlookout.com", "www.helpscoutlookout.com"],
 		env: {
 			DB: bindings.d1({ name: "lookout-db" }),
 			NEBIUS_BASE_URL: bindings.text("https://api.tokenfactory.nebius.com/v1"),

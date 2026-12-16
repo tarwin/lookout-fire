@@ -8,12 +8,17 @@ import { fireAlertsAt } from "./lib/fireWeather.ts";
 import { DEFAULT_BASE_URL } from "./lib/nebius.ts";
 import { hashPerson, ipBucket, redact } from "./lib/privacy.ts";
 
+/** Secrets deployed as the placeholder "unset" count as missing, so Lookout uses its fallback. */
+function secret(value: string | undefined): string {
+	return value && value !== "unset" ? value : "";
+}
+
 function context(): BrainContext {
 	return {
 		db: env.DB,
 		nebius: {
-			apiKey: env.NEBIUS_API_KEY,
-			model: env.NEBIUS_MODEL_ID,
+			apiKey: secret(env.NEBIUS_API_KEY),
+			model: secret(env.NEBIUS_MODEL_ID),
 			baseUrl: env.NEBIUS_BASE_URL || DEFAULT_BASE_URL,
 		},
 	};
@@ -100,7 +105,7 @@ async function health(): Promise<Response> {
 	return json({
 		ok: true,
 		db,
-		nebiusConfigured: Boolean(env.NEBIUS_API_KEY && env.NEBIUS_MODEL_ID),
+		nebiusConfigured: Boolean(secret(env.NEBIUS_API_KEY) && secret(env.NEBIUS_MODEL_ID)),
 	});
 }
 
