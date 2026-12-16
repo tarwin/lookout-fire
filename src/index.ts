@@ -95,7 +95,8 @@ async function brain(request: Request): Promise<Response> {
 	await ensureSchema(env.DB);
 	const ip = ipBucket(request.headers.get("CF-Connecting-IP") ?? "unknown");
 	const ipKey = await hashPerson(env.HASH_SECRET, `ip:${ip}`);
-	const userId = await hashPerson(env.HASH_SECRET, `web:${session}`);
+	// Web tester IDs start with "w_". Only these ever appear in the public mirror.
+	const userId = `w_${(await hashPerson(env.HASH_SECRET, `web:${session}`)).slice(2)}`;
 	const allowed =
 		(await allow(env.DB, `ip:${ipKey}`, WEB_LIMITS.perIpWindow, WEB_LIMITS.windowSec)) &&
 		(await allow(env.DB, `ipday:${ipKey}`, WEB_LIMITS.perIpDay, 86_400)) &&

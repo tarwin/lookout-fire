@@ -187,12 +187,15 @@ export interface TurnRow {
 	created_at: number;
 }
 
-/** Latest turns for the public mirror: web tester only. Real people's iMessage chats never appear. */
+/**
+ * Latest turns for the public mirror: web tester only, chosen by an allowlist on the "w_" ID
+ * prefix, so real people's iMessage chats can never appear, even mid-erase.
+ */
 export async function recentTurns(db: D1Database, limit = 5): Promise<TurnRow[]> {
 	const { results } = await db
 		.prepare(
 			`SELECT user_id, direction, text, model, latency_ms, created_at FROM turns
-			WHERE user_id NOT IN (SELECT user_id FROM linq_chats) ORDER BY id DESC LIMIT ?`,
+			WHERE substr(user_id, 1, 2) = 'w_' ORDER BY id DESC LIMIT ?`,
 		)
 		.bind(limit)
 		.all<TurnRow>();

@@ -115,7 +115,7 @@ describe("api", () => {
 		const { turns }: { turns: { text: string; who: string }[] } = await res.json();
 		const all = turns.map((t) => t.text).join("\n");
 		expect(all).not.toMatch(/555-0123|example\.com/);
-		expect(turns.every((t) => t.who.startsWith("u_"))).toBe(true);
+		expect(turns.every((t) => t.who.startsWith("w_"))).toBe(true);
 	});
 });
 
@@ -176,8 +176,8 @@ describe("linq webhook", () => {
 		).json<{
 			turns: { who: string }[];
 		}>();
-		const id = await hashPerson(env.HASH_SECRET, "phone:+15550005555");
-		expect(turns.some((t) => id.startsWith(t.who.slice(0, 8)))).toBe(false);
+		expect(turns.length).toBeGreaterThan(0);
+		expect(turns.every((t) => t.who.startsWith("w_"))).toBe(true);
 	});
 
 	it("only lets a real STOP past the rate limit", async () => {
