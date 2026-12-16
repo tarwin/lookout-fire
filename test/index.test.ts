@@ -61,6 +61,22 @@ describe("api", () => {
 	});
 });
 
+describe("abuse limits", () => {
+	it("rate-limits one browser session", async () => {
+		const s = `test-${crypto.randomUUID()}`;
+		let last = 200;
+		for (let i = 0; i < 27; i++) {
+			const res = await exports.default.fetch("https://lookout.test/api/brain", {
+				method: "POST",
+				headers: { "Content-Type": "application/json", "CF-Connecting-IP": `10.0.0.${i}` },
+				body: JSON.stringify({ session: s, text: "HELP" }),
+			});
+			last = res.status;
+		}
+		expect(last).toBe(429);
+	});
+});
+
 describe("logic", () => {
 	it("puts the wood shake roof and attached fence first", () => {
 		const keys = rankTasks({

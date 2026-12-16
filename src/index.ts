@@ -3,7 +3,7 @@
 
 import { env } from "cloudflare:workers";
 import { alertLine, handleMessage, type BrainContext } from "./lib/brain.ts";
-import { ensureSchema, recentTurns } from "./lib/db.ts";
+import { allow, ensureSchema, pruneRateLimits, recentTurns } from "./lib/db.ts";
 import { fireAlertsAt } from "./lib/fireWeather.ts";
 import { DEFAULT_BASE_URL } from "./lib/nebius.ts";
 import { hashPerson, redact } from "./lib/privacy.ts";
@@ -22,9 +22,11 @@ function context(): BrainContext {
 function json(data: unknown, status = 200): Response {
 	return Response.json(data, {
 		status,
-		headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" },
+		headers: { "Cache-Control": "no-store" },
 	});
 }
+
+const WEB_LIMITS = { windowSec: 600, perIp: 40, perSession: 25, perDay: 2000 };
 
 async function brain(request: Request): Promise<Response> {
 	let body: { session?: unknown; text?: unknown };
@@ -37,7 +39,24 @@ async function brain(request: Request): Promise<Response> {
 	const text = typeof body.text === "string" ? body.text : "";
 	if (!session || !text.trim()) return json({ error: "session and text are required" }, 400);
 
+	// The web tester spends real model tokens, so cap it per visitor, per session and overall.
+	await ensureSchema(env.DB);
+	const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+	const ipKey = await hashPerson(env.HASH_SECRET, `ip:${ip}`);
 	const userId = await hashPerson(env.HASH_SECRET, `web:${session}`);
+	const allowed =
+		(await allow(env.DB, `ip:${ipKey}`, WEB_LIMITS.perIp, WEB_LIMITS.windowSec)) &&
+		(await allow(env.DB, `s:${userId}`, WEB_LIMITS.perSession, WEB_LIMITS.windowSec)) &&
+		(await allow(env.DB, "web:all", WEB_LIMITS.perDay, 86_400));
+	if (!allowed) {
+		return json(
+			{
+				error:
+					"Scout needs a breather. Too many messages from here right now; try again in a few minutes.",
+			},
+			429,
+		);
+	}
 	const started = Date.now();
 	const result = await handleMessage(context(), userId, text);
 	return json({ ...result, totalMs: Date.now() - started });
@@ -76,6 +95,7 @@ async function health(): Promise<Response> {
 /** Every few minutes: check fire alerts for each watched ZIP and queue a text per new alert. */
 async function sweepAlerts(): Promise<void> {
 	await ensureSchema(env.DB);
+	await pruneRateLimits(env.DB);
 	const { results: zips } = await env.DB.prepare(
 		"SELECT zip, MIN(lat) AS lat, MIN(lon) AS lon FROM users WHERE state = 'active' AND zip IS NOT NULL GROUP BY zip",
 	).all<{ zip: string; lat: number; lon: number }>();

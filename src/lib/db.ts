@@ -43,6 +43,10 @@ const SCHEMA = [
 		user_id TEXT NOT NULL, alert_id TEXT NOT NULL, created_at INTEGER NOT NULL,
 		PRIMARY KEY (user_id, alert_id)
 	)`,
+	`CREATE TABLE IF NOT EXISTS rate_limits (
+		key TEXT NOT NULL, window_start INTEGER NOT NULL, count INTEGER NOT NULL,
+		PRIMARY KEY (key, window_start)
+	)`,
 	`CREATE TABLE IF NOT EXISTS outbox (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		user_id TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, sent_at INTEGER
@@ -160,4 +164,31 @@ export async function recentTurns(db: D1Database, limit = 5): Promise<TurnRow[]>
 		.bind(limit)
 		.all<TurnRow>();
 	return results;
+}
+
+/**
+ * Fixed-window counter. Returns false once `key` has been hit more than `limit` times
+ * in the current window of `windowSec` seconds.
+ */
+export async function allow(
+	db: D1Database,
+	key: string,
+	limit: number,
+	windowSec: number,
+): Promise<boolean> {
+	const windowStart = Math.floor(Date.now() / 1000 / windowSec) * windowSec;
+	const row = await db
+		.prepare(
+			`INSERT INTO rate_limits (key, window_start, count) VALUES (?, ?, 1)
+			 ON CONFLICT (key, window_start) DO UPDATE SET count = count + 1
+			 RETURNING count`,
+		)
+		.bind(key, windowStart)
+		.first<{ count: number }>();
+	return (row?.count ?? 0) <= limit;
+}
+
+export async function pruneRateLimits(db: D1Database): Promise<void> {
+	const dayAgo = Math.floor(Date.now() / 1000) - 86_400;
+	await db.prepare("DELETE FROM rate_limits WHERE window_start < ?").bind(dayAgo).run();
 }
