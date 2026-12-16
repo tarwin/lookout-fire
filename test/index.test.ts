@@ -138,6 +138,24 @@ describe("linq webhook", () => {
 		expect(raw?.n).toBe(0);
 	});
 
+	it("keeps iMessage conversations out of the public mirror", async () => {
+		await deliver(linqEvent("+15550005555", "START"));
+		await outgoingFor("+15550005555", 1);
+		const { turns } = await (
+			await exports.default.fetch("https://lookout.test/api/turns")
+		).json<{
+			turns: { who: string }[];
+		}>();
+		const id = await hashPerson(env.HASH_SECRET, "phone:+15550005555");
+		expect(turns.some((t) => id.startsWith(t.who.slice(0, 8)))).toBe(false);
+	});
+
+	it("only lets a real STOP past the rate limit", async () => {
+		const { isStop } = await import("../src/lib/brain.ts");
+		expect(isStop(" stop! ")).toBe(true);
+		expect(isStop(`ST${" ".repeat(600)}OP`)).toBe(false);
+	});
+
 	it("rejects forged, unsigned and stale deliveries", async () => {
 		const forged = await deliver(linqEvent("+15550002222", "START"), {
 			secret: "whsec_" + btoa("not-the-real-secret-at-all-123456"),

@@ -55,8 +55,14 @@ class Turn {
 /** Carrier-standard opt-out words. These always work, even past rate limits. */
 export const STOP_WORDS = new Set(["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"]);
 
-export function isStop(text: string): boolean {
-	return STOP_WORDS.has(text.toUpperCase().replace(/[^A-Z]/g, ""));
+/** The one place incoming text is normalised, so the STOP check and the brain always agree. */
+export function normalise(rawText: string): { text: string; cmd: string } {
+	const text = rawText.trim().slice(0, 500);
+	return { text, cmd: text.toUpperCase().replace(/[^A-Z]/g, "") };
+}
+
+export function isStop(rawText: string): boolean {
+	return STOP_WORDS.has(normalise(rawText).cmd);
 }
 
 export async function handleMessage(
@@ -65,8 +71,7 @@ export async function handleMessage(
 	rawText: string,
 ): Promise<BrainResult> {
 	await ensureSchema(ctx.db);
-	const text = rawText.trim().slice(0, 500);
-	const cmd = text.toUpperCase().replace(/[^A-Z]/g, "");
+	const { text, cmd } = normalise(rawText);
 	const turn = new Turn();
 
 	let user = await getUser(ctx.db, userId);
