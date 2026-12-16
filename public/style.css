@@ -928,6 +928,929 @@ h1 {
 	margin: 0 0 10px;
 }
 
+.commands {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 10px 16px;
+	margin: 0 0 18px;
+	padding: 18px 20px;
+	background: var(--card);
+	border: 1px solid var(--line);
+	border-radius: 14px;
+}
+
+.commands dt {
+	font-weight: 650;
+	font-size: 14px;
+	letter-spacing: 0.03em;
+	color: var(--ember);
+}
+
+.commands dd {
+	margin: 0;
+	font-size: 15px;
+}
+
+.side {
+	padding-top: 8px;
+}
+
+footer {
+	max-width: 1080px;
+	margin: 0 auto;
+	padding-left: 24px;
+	padding-right: 24px;
+}
+
+/* Top bar */
+.topbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding-top: 22px;
+	padding-bottom: 22px;
+}
+
+.wordmark {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-family: var(--serif);
+	font-size: 21px;
+	font-weight: 600;
+	color: var(--ink);
+	text-decoration: none;
+}
+
+.wordmark svg {
+	color: var(--ember);
+}
+
+.topbar-link {
+	color: var(--muted);
+	text-decoration: none;
+	font-weight: 500;
+}
+
+.topbar-link:hover {
+	color: var(--ink);
+}
+
+/* Hero */
+.hero {
+	display: grid;
+	grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+	gap: 56px;
+	align-items: center;
+	padding-top: 40px;
+	padding-bottom: 72px;
+}
+
+.eyebrow {
+	color: var(--ember);
+	font-weight: 600;
+	font-size: 14px;
+	letter-spacing: 0.04em;
+	margin: 0 0 14px;
+}
+
+h1,
+h2 {
+	font-family: var(--serif);
+	font-weight: 600;
+	letter-spacing: -0.01em;
+}
+
+h1 {
+	font-size: clamp(36px, 5vw, 56px);
+	line-height: 1.08;
+	margin: 0 0 20px;
+	max-width: 15ch;
+}
+
+.lede {
+	color: var(--muted);
+	font-size: 19px;
+	line-height: 1.6;
+	max-width: 52ch;
+	margin: 0 0 28px;
+}
+
+.cta {
+	display: flex;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+
+.button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 13px 22px;
+	border-radius: 999px;
+	border: 1px solid var(--line);
+	background: var(--card);
+	color: var(--ink);
+	font: inherit;
+	font-weight: 600;
+	text-decoration: none;
+	cursor: pointer;
+	transition:
+		background 0.15s,
+		border-color 0.15s;
+}
+
+.button:hover {
+	border-color: #cbbda9;
+}
+
+.button.primary {
+	background: var(--ember);
+	border-color: var(--ember);
+	color: #fff;
+}
+
+.button.primary:hover {
+	background: var(--ember-hover);
+	border-color: var(--ember-hover);
+}
+
+.button.is-pending {
+	opacity: 0.45;
+	pointer-events: none;
+}
+
+.fine {
+	color: var(--muted);
+	font-size: 14px;
+	margin-top: 14px;
+}
+
+/* Hero art: Scout with sample texts overlapping */
+.hero-art {
+	position: relative;
+	padding-bottom: 190px;
+}
+
+.hero-img {
+	display: block;
+	width: 100%;
+	height: auto;
+	border-radius: 20px;
+}
+
+.meet {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	color: var(--muted);
+	font-size: 15px;
+	max-width: 52ch;
+	margin: -8px 0 28px;
+}
+
+.meet img {
+	width: 44px;
+	height: 44px;
+	border-radius: 50%;
+	flex: none;
+	border: 2px solid var(--card);
+	box-shadow: 0 0 0 1px var(--line);
+}
+
+.meet strong {
+	color: var(--ink);
+}
+
+/* iPhone Messages look */
+.iphone {
+	--bezel: #1c1c1e;
+	--imsg-them: #e9e9eb;
+	--imsg-me: #0a84ff;
+	--imsg-bg: #ffffff;
+	--imsg-sub: #8a8a8e;
+	position: relative;
+	width: 100%;
+	max-width: 390px;
+	padding: 11px;
+	border-radius: 54px;
+	background: var(--bezel);
+	box-shadow:
+		0 0 0 1.5px #3a3a3c,
+		0 30px 60px -24px rgba(40, 25, 10, 0.45);
+	font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+}
+
+.iphone-screen {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	border-radius: 44px;
+	overflow: hidden;
+	background: var(--imsg-bg);
+	color: #000;
+}
+
+.statusbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	height: 46px;
+	padding: 0 26px 0 34px;
+	font-size: 15px;
+	font-weight: 600;
+	flex: none;
+}
+
+.island {
+	position: absolute;
+	top: 11px;
+	left: 50%;
+	width: 104px;
+	height: 30px;
+	margin-left: -52px;
+	border-radius: 20px;
+	background: #000;
+}
+
+.sb-icons {
+	display: flex;
+	gap: 5px;
+	align-items: center;
+}
+
+.msg-head {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 3px;
+	padding: 2px 16px 10px;
+	background: #f7f7f8;
+	border-bottom: 0.5px solid #d1d1d6;
+	flex: none;
+}
+
+.msg-head .back {
+	position: absolute;
+	left: 14px;
+	top: 14px;
+	color: var(--imsg-me);
+	font-size: 30px;
+	line-height: 1;
+	font-weight: 300;
+}
+
+.msg-head img {
+	width: 52px;
+	height: 52px;
+	border-radius: 50%;
+}
+
+.msg-head .name {
+	font-size: 12px;
+	color: #000;
+}
+
+.msg-head .name::after {
+	content: " ›";
+	color: var(--imsg-sub);
+}
+
+.msg-head .reset {
+	position: absolute;
+	right: 14px;
+	top: 20px;
+	border: 0;
+	background: none;
+	color: var(--imsg-me);
+	font: inherit;
+	font-size: 14px;
+	cursor: pointer;
+}
+
+.thread {
+	list-style: none;
+	margin: 0;
+	padding: 12px 14px 14px;
+	flex: 1;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.thread li {
+	position: relative;
+	max-width: 76%;
+	padding: 7px 12px;
+	border-radius: 18px;
+	font-size: 15.5px;
+	line-height: 1.32;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.thread .them {
+	align-self: flex-start;
+	background: var(--imsg-them);
+	color: #000;
+}
+
+.thread .me {
+	align-self: flex-end;
+	background: var(--imsg-me);
+	color: #fff;
+}
+
+/* Spacing between senders, and bubble tails on the last bubble of each run */
+.thread .them + .me,
+.thread .me + .them {
+	margin-top: 8px;
+}
+
+.thread .them::before,
+.thread .me::before,
+.thread .them::after,
+.thread .me::after {
+	content: "";
+	position: absolute;
+	bottom: 0;
+	height: 18px;
+}
+
+.thread .them::before {
+	left: -6px;
+	width: 18px;
+	background: var(--imsg-them);
+	border-bottom-right-radius: 14px;
+}
+
+.thread .them::after {
+	left: -10px;
+	width: 10px;
+	background: var(--imsg-bg);
+	border-bottom-right-radius: 9px;
+}
+
+.thread .me::before {
+	right: -6px;
+	width: 18px;
+	background: var(--imsg-me);
+	border-bottom-left-radius: 14px;
+}
+
+.thread .me::after {
+	right: -10px;
+	width: 10px;
+	background: var(--imsg-bg);
+	border-bottom-left-radius: 9px;
+}
+
+.thread .them:has(+ .them)::before,
+.thread .them:has(+ .them)::after,
+.thread .me:has(+ .me)::before,
+.thread .me:has(+ .me)::after,
+.thread .typing::before,
+.thread .typing::after {
+	display: none;
+}
+
+.thread .stamp,
+.thread .meta,
+.thread .delivered {
+	align-self: center;
+	max-width: 100%;
+	background: none;
+	padding: 6px 0 4px;
+	font-size: 11px;
+	color: var(--imsg-sub);
+	text-align: center;
+}
+
+.thread .stamp b {
+	font-weight: 600;
+}
+
+.thread .delivered {
+	align-self: flex-end;
+	padding: 2px 4px 0;
+}
+
+.thread .typing {
+	display: flex;
+	gap: 4px;
+	padding: 11px 13px;
+}
+
+.typing i {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: #9b9ba0;
+	animation: blink 1.2s infinite;
+}
+
+.typing i:nth-child(2) {
+	animation-delay: 0.2s;
+}
+
+.typing i:nth-child(3) {
+	animation-delay: 0.4s;
+}
+
+@keyframes blink {
+	0%,
+	60%,
+	100% {
+		opacity: 0.35;
+	}
+	30% {
+		opacity: 1;
+	}
+}
+
+.composer {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px 26px;
+	flex: none;
+}
+
+.composer .plus {
+	flex: none;
+	display: grid;
+	place-items: center;
+	width: 32px;
+	height: 32px;
+	border-radius: 50%;
+	background: #e9e9eb;
+	color: #7c7c80;
+	font-size: 22px;
+	line-height: 1;
+}
+
+.composer .field {
+	position: relative;
+	flex: 1;
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	border: 1px solid #d1d1d6;
+	border-radius: 18px;
+	padding: 3px 3px 3px 12px;
+}
+
+.composer input {
+	flex: 1;
+	min-width: 0;
+	border: 0;
+	outline: none;
+	background: none;
+	font: inherit;
+	font-size: 16px;
+	color: #000;
+	padding: 4px 0;
+}
+
+.composer .send {
+	flex: none;
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border: 0;
+	border-radius: 50%;
+	background: var(--imsg-me);
+	color: #fff;
+	cursor: pointer;
+}
+
+.composer .send:disabled {
+	background: #c7c7cc;
+}
+
+.home-bar {
+	position: absolute;
+	bottom: 8px;
+	left: 50%;
+	width: 130px;
+	height: 5px;
+	margin-left: -65px;
+	border-radius: 3px;
+	background: #000;
+}
+
+/* The phone in the try-it section */
+.try .iphone {
+	height: 760px;
+	justify-self: center;
+}
+
+/* The small phone in the hero */
+.sample {
+	position: absolute;
+	left: -44px;
+	bottom: 0;
+	width: 270px;
+	max-width: 70%;
+	height: 430px;
+	margin: 0;
+	padding: 8px;
+	border-radius: 42px;
+}
+
+.sample .iphone-screen {
+	border-radius: 34px;
+}
+
+.sample .statusbar {
+	height: 34px;
+	padding: 0 18px 0 26px;
+	font-size: 12px;
+}
+
+.sample .island {
+	top: 8px;
+	width: 70px;
+	height: 22px;
+	margin-left: -35px;
+}
+
+.sample .msg-head img {
+	width: 38px;
+	height: 38px;
+}
+
+.sample .msg-head .back {
+	top: 8px;
+	font-size: 24px;
+}
+
+.sample .thread {
+	padding: 8px 10px;
+	overflow: hidden;
+}
+
+.sample .thread li {
+	white-space: normal;
+	font-size: 12.5px;
+	padding: 6px 10px;
+}
+
+.sample .thread .stamp {
+	font-size: 9.5px;
+}
+
+.sample .home-bar {
+	width: 90px;
+	margin-left: -45px;
+	bottom: 6px;
+	height: 4px;
+}
+
+/* How it works */
+.steps {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 0;
+	border-top: 1px solid var(--line);
+	border-bottom: 1px solid var(--line);
+	margin-bottom: 88px;
+}
+
+.steps div {
+	padding: 32px 28px 32px 0;
+}
+
+.steps div + div {
+	padding-left: 28px;
+	border-left: 1px solid var(--line);
+}
+
+.num {
+	display: inline-grid;
+	place-items: center;
+	width: 30px;
+	height: 30px;
+	border-radius: 50%;
+	background: var(--ember-tint);
+	color: var(--ember);
+	font-weight: 700;
+	font-size: 14px;
+}
+
+.steps h2 {
+	font-size: 21px;
+	margin: 14px 0 6px;
+}
+
+.steps p {
+	color: var(--muted);
+	margin: 0;
+}
+
+/* Section heads */
+.section-head {
+	max-width: 62ch;
+	margin-bottom: 32px;
+}
+
+.section-head h2 {
+	font-size: clamp(28px, 3.4vw, 38px);
+	line-height: 1.15;
+	margin: 0 0 12px;
+}
+
+.section-head p:not(.eyebrow) {
+	color: var(--muted);
+	font-size: 17px;
+	margin: 0;
+}
+
+/* Defensible space zones */
+.zones {
+	margin-bottom: 96px;
+}
+
+.zones-body {
+	display: grid;
+	grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+	gap: 48px;
+	align-items: center;
+}
+
+.zone-map {
+	position: relative;
+	margin: 0;
+}
+
+.zone-map img {
+	display: block;
+	width: 100%;
+	height: auto;
+	border-radius: 16px;
+}
+
+.pin {
+	display: inline-grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 50%;
+	background: var(--ember);
+	color: #fff;
+	font-weight: 700;
+	font-size: 14px;
+	box-shadow:
+		0 0 0 3px rgba(255, 255, 255, 0.9),
+		0 4px 10px rgba(60, 40, 20, 0.25);
+}
+
+.zone-map .pin {
+	position: absolute;
+	transform: translate(-50%, -50%);
+}
+
+.zone-list .pin {
+	margin-top: 2px;
+}
+
+.zone-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: grid;
+	gap: 26px;
+}
+
+.zone-list li {
+	display: grid;
+	grid-template-columns: 28px 1fr;
+	gap: 16px;
+}
+
+.zone-list h3 {
+	font-family: var(--serif);
+	font-size: 20px;
+	font-weight: 600;
+	margin: 0 0 4px;
+}
+
+.zone-list p {
+	color: var(--muted);
+	margin: 0;
+}
+
+/* Task gallery */
+.tasks {
+	margin-bottom: 96px;
+}
+
+.task-grid {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+	gap: 20px;
+}
+
+.task-grid li {
+	background: var(--card);
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	overflow: hidden;
+	padding-bottom: 18px;
+}
+
+.task-grid img {
+	display: block;
+	width: 100%;
+	height: auto;
+	aspect-ratio: 4 / 3;
+	object-fit: cover;
+	border-bottom: 1px solid var(--line);
+}
+
+.task-grid h3 {
+	font-family: var(--serif);
+	font-size: 18px;
+	font-weight: 600;
+	margin: 14px 16px 4px;
+}
+
+.task-grid p {
+	color: var(--muted);
+	font-size: 15px;
+	margin: 0 16px;
+}
+
+/* Task lightbox (desktop only) */
+@media (min-width: 861px) {
+	.task-grid li {
+		cursor: zoom-in;
+		transition:
+			transform 0.15s,
+			box-shadow 0.15s;
+	}
+
+	.task-grid li:hover {
+		transform: translateY(-2px);
+		box-shadow: 0 14px 30px -18px rgba(60, 40, 20, 0.35);
+	}
+}
+
+.task-viewer {
+	border: 0;
+	padding: 0;
+	background: none;
+	max-width: min(1040px, calc(100vw - 48px));
+	width: 100%;
+	overflow: visible;
+}
+
+.task-viewer::backdrop {
+	background: rgba(31, 27, 23, 0.72);
+	backdrop-filter: blur(3px);
+}
+
+.task-viewer[open] {
+	animation: tv-in 0.18s ease-out;
+}
+
+@keyframes tv-in {
+	from {
+		opacity: 0;
+		transform: scale(0.98);
+	}
+}
+
+.tv-panel {
+	position: relative;
+	display: grid;
+	grid-template-columns: 56px minmax(0, 1fr) 56px;
+	align-items: center;
+	gap: 12px;
+}
+
+.tv-figure {
+	margin: 0;
+	background: var(--card);
+	border-radius: 20px;
+	overflow: hidden;
+	box-shadow: 0 30px 70px -20px rgba(0, 0, 0, 0.5);
+}
+
+.tv-img {
+	display: block;
+	width: 100%;
+	height: auto;
+	max-height: calc(100vh - 260px);
+	object-fit: contain;
+	background: var(--paper);
+}
+
+.tv-figure figcaption {
+	padding: 18px 24px 22px;
+}
+
+.tv-count {
+	display: block;
+	color: var(--ember);
+	font-size: 13px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+}
+
+.tv-title {
+	font-family: var(--serif);
+	font-size: 26px;
+	font-weight: 600;
+	margin: 2px 0 6px;
+}
+
+.tv-text {
+	color: var(--muted);
+	font-size: 17px;
+	margin: 0;
+	max-width: 60ch;
+}
+
+.tv-prev,
+.tv-next,
+.tv-close {
+	display: grid;
+	place-items: center;
+	border: 0;
+	border-radius: 50%;
+	background: rgba(255, 255, 255, 0.92);
+	color: var(--ink);
+	cursor: pointer;
+	font: inherit;
+	line-height: 1;
+}
+
+.tv-prev,
+.tv-next {
+	width: 52px;
+	height: 52px;
+	font-size: 34px;
+	padding-bottom: 4px;
+}
+
+.tv-prev:hover,
+.tv-next:hover,
+.tv-close:hover {
+	background: #fff;
+}
+
+.tv-close {
+	position: absolute;
+	top: -14px;
+	right: 52px;
+	z-index: 1;
+	width: 40px;
+	height: 40px;
+	font-size: 26px;
+	box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+/* Try it */
+.try {
+	display: grid;
+	grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+	gap: 20px 48px;
+	align-items: start;
+	margin-bottom: 88px;
+	scroll-margin-top: 24px;
+}
+
+.try-intro {
+	grid-column: 1 / -1;
+}
+
+.try-intro h2 {
+	font-size: 32px;
+	margin: 0 0 4px;
+}
+
+.try-intro p {
+	color: var(--muted);
+	margin: 0;
+}
+
+.side h3 {
+	font-size: 13px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	color: var(--muted);
+	margin: 0 0 10px;
+}
+
 .badge {
 	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 	font-size: 13px;

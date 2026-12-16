@@ -1,10 +1,8 @@
-// Companion page: browser chat tester (POST /api/brain) and the redacted mirror (GET /api/turns).
+// Companion page: browser chat tester (POST /api/brain).
 
 const thread = document.querySelector("#thread");
 const form = document.querySelector("#composer");
 const input = document.querySelector("#msg");
-const badge = document.querySelector("#badge");
-const mirror = document.querySelector("#mirror");
 
 // The iMessage number comes from the server (/api/config), so it can change without a code edit.
 async function setupTextButton() {
@@ -131,10 +129,6 @@ function markDelivered() {
 	add("delivered", "Delivered");
 }
 
-function showBadge(t) {
-	badge.textContent = `Nebius Token Factory | ${t.model} | ${t.latencyMs} ms | ${t.tokensPerSec ?? "?"} tok/s`;
-}
-
 async function send(text) {
 	for (const old of thread.querySelectorAll(".delivered")) old.remove();
 	add("me", text);
@@ -148,37 +142,12 @@ async function send(text) {
 		const data = await askBrain(text);
 		typing.remove();
 		for (const reply of data.replies) add("them", reply);
-		const last = data.telemetry.at(-1);
-		if (last) {
-			showBadge(last);
-			add("meta", `${last.model} · ${last.latencyMs} ms model · ${data.totalMs} ms total`);
-		}
 	} catch (err) {
 		typing.remove();
-		add("meta", `Couldn't reach Lookout: ${err.message}`);
+		add("meta", err.message || "Couldn't reach Lookout. Try again in a moment.");
 	} finally {
 		input.disabled = false;
 		input.focus();
-		void refreshMirror();
-	}
-}
-
-async function refreshMirror() {
-	try {
-		const res = await fetch("/api/turns");
-		const { turns } = await res.json();
-		mirror.replaceChildren(
-			...turns.map((t) => {
-				const li = document.createElement("li");
-				const meta = document.createElement("small");
-				const when = new Date(t.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-				meta.textContent = `${t.direction === "in" ? "→ in" : "← out"} · ${t.who} · ${when}${t.latencyMs ? ` · ${t.latencyMs} ms` : ""}`;
-				li.append(meta, t.text);
-				return li;
-			}),
-		);
-	} catch {
-		// The mirror is a nice-to-have; ignore failures.
 	}
 }
 
@@ -199,6 +168,4 @@ document.querySelector("#reset").addEventListener("click", () => {
 
 stamp();
 add("meta", "Send START to begin.");
-void refreshMirror();
-setInterval(() => void refreshMirror(), 15000);
 void setupTextButton();
