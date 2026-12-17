@@ -8,6 +8,7 @@ import {
 	getUser,
 	lastInbound,
 	setUserTz,
+	logModelCalls,
 	logTurn,
 	saveUser,
 	setTaskStatus,
@@ -29,7 +30,7 @@ import {
 	type PointInfo,
 	type RedFlagHistory,
 } from "./fireWeather.ts";
-import { complete, type NebiusConfig, type Telemetry } from "./nebius.ts";
+import { complete, logCall, type CallLog, type NebiusConfig, type Telemetry } from "./nebius.ts";
 import { redact } from "./privacy.ts";
 import {
 	currentAsk,
@@ -118,6 +119,9 @@ export async function handleMessage(
 	await ensureSchema(ctx.db);
 	const { text, cmd } = normalise(rawText);
 	const turn = new Turn();
+	// Every model call this message causes, written next to the message for debugging.
+	const calls: (CallLog & { at: number })[] = [];
+	ctx = { ...ctx, nebius: { ...ctx.nebius, log: (e) => calls.push({ ...e, at: Date.now() }) } };
 
 	let user = await getUser(ctx.db, userId);
 	const previous = await lastInbound(ctx.db, userId);
@@ -133,7 +137,7 @@ export async function handleMessage(
 		return { replies: [DELETED], media: [null], telemetry: [] };
 	}
 
-	await logTurn(ctx.db, userId, "in", redact(text));
+	const inboundId = await logTurn(ctx.db, userId, "in", redact(text));
 
 	if (cmd === "DELETE") {
 		turn.say(DELETE_PROMPT);
@@ -163,6 +167,11 @@ export async function handleMessage(
 		await onActive(ctx, user, text, cmd, turn);
 	}
 
+	if (calls.length) {
+		await logModelCalls(ctx.db, userId, inboundId, calls).catch((err: unknown) =>
+			console.error("model call log failed", err),
+		);
+	}
 	for (const [i, reply] of turn.replies.entries()) {
 		await logTurn(
 			ctx.db,
@@ -328,6 +337,14 @@ async function onAnswer(ctx: BrainContext, user: User, text: string, turn: Turn)
 	} catch (err) {
 		console.error("extractProfile failed", err);
 		found = keywordProfile(text, q?.fields ?? []);
+		logCall(ctx.nebius, {
+			kind: "fallback",
+			label: "keywords",
+			model: "keywords",
+			latencyMs: null,
+			ok: true,
+			detail: JSON.stringify(found),
+		});
 	}
 
 	const profile = { ...user.profile, ...found };
@@ -417,7 +434,7 @@ async function sayTask(ctx: BrainContext, user: User, task: Task, turn: Turn, le
 			ctx.nebius,
 			TASK_SYSTEM,
 			`Home: ${describeProfile(user.profile)}\nLocation: ${user.place}\nTask: ${task.title}\nAction: ${task.action}\nWhy: ${task.why}`,
-			{ maxTokens: 160 },
+			{ maxTokens: 160, label: "task" },
 		);
 		turn.track(r.telemetry);
 		if (r.text) body = r.text;
@@ -439,7 +456,7 @@ async function answerQuestion(ctx: BrainContext, user: User, text: string, turn:
 			ctx.nebius,
 			QA_SYSTEM,
 			`Home: ${describeProfile(user.profile)} in ${user.place}. Current task: ${task?.title ?? "none"}.\nQuestion: <question>${text.replace(/<\/?question>/gi, "")}</question>`,
-			{ maxTokens: 180 },
+			{ maxTokens: 180, label: "qa" },
 		);
 		turn.track(r.telemetry);
 		turn.say(r.text || HELP);

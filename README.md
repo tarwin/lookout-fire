@@ -29,6 +29,7 @@ Cloudflare Workers + D1 (cron trigger for the alert sweep), static companion pag
 npm install
 cp .env.example .env   # add NEBIUS_API_KEY, NEBIUS_MODEL_ID, HASH_SECRET
 npm run models         # list live Nebius model IDs
+npm run calls -- "some text"   # what the model did for messages containing that text (add --thread, or --failed)
 npm run dev            # http://localhost:8787
 npm test
 ```

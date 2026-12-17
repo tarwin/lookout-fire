@@ -120,6 +120,21 @@ describe("api", () => {
 		expect(stop.replies[0]).toMatch(/unsubscribed/);
 	});
 
+	it("logs model calls and fallbacks against the message that caused them", async () => {
+		const s = await newSession();
+		await say(s, "START");
+		await say(s, "95814");
+		await say(s, "cedar shake on top");
+		const row = await env.DB.prepare(
+			"SELECT c.kind, c.label, c.detail FROM model_calls c JOIN turns t ON t.id = c.turn_id WHERE t.text = 'cedar shake on top'",
+		).all<{ kind: string; label: string; detail: string }>();
+		// The model is unreachable in tests: the failed requests and the keyword fallback are logged.
+		expect(row.results.some((r) => r.kind === "request" && r.label === "decide:roof#1")).toBe(true);
+		expect(
+			row.results.some((r) => r.label === "keywords" && r.detail?.includes("wood_shake")),
+		).toBe(true);
+	});
+
 	it("asks only for the missing half of the deck and fence question", async () => {
 		const s = await newSession();
 		await say(s, "START");

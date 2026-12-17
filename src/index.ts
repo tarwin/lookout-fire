@@ -8,6 +8,7 @@ import {
 	ensureSchema,
 	firstDelivery,
 	pruneLinqEvents,
+	pruneModelCalls,
 	pruneRateLimits,
 	recentTurns,
 	rememberChat,
@@ -247,6 +248,7 @@ async function scheduledWork(): Promise<void> {
 	await ensureSchema(env.DB);
 	await pruneRateLimits(env.DB);
 	await pruneLinqEvents(env.DB);
+	await pruneModelCalls(env.DB);
 	await runSweep(env.DB);
 	await flushOutbox(env.DB, linq(), env.PUBLIC_ORIGIN);
 }

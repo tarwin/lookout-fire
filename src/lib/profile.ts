@@ -2,7 +2,7 @@
 // Nebius turns free-text answers ("metal roof, big oak over the garage") into these fields,
 // one fixed-choice decision per field, each with a confidence (see decide() in nebius.ts).
 
-import { decide, type NebiusConfig, type Option, type Telemetry } from "./nebius.ts";
+import { decide, logCall, type NebiusConfig, type Option, type Telemetry } from "./nebius.ts";
 
 export type Roof = "metal" | "tile" | "asphalt" | "wood_shake" | "unknown";
 export type Trees = "none" | "few" | "lots";
@@ -165,14 +165,24 @@ Short replies like "yes", "no" or "a few" answer the question they were just ask
 	// A field whose calls all failed (slow start, rate limit) is retried once, so one dropped
 	// call can't silently leave half an answer blank.
 	const decideField = (f: keyof Profile) =>
-		decide(cfg, state, FIELD_CHOICES[f].question, FIELD_CHOICES[f].options).then((d) => ({
-			field: f,
-			d,
-		}));
+		decide(cfg, state, FIELD_CHOICES[f].question, FIELD_CHOICES[f].options, 2, `decide:${f}`).then(
+			(d) => ({
+				field: f,
+				d,
+			}),
+		);
 	const settled = await Promise.allSettled(
 		fields.map((f) =>
 			decideField(f).catch((err: unknown) => {
 				console.warn("decision failed, retrying", f, String(err).slice(0, 160));
+				logCall(cfg, {
+					kind: "fallback",
+					label: `decide:${f}`,
+					model: cfg.model,
+					latencyMs: null,
+					ok: false,
+					error: "retrying after failure",
+				});
 				return decideField(f);
 			}),
 		),

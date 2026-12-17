@@ -7,6 +7,35 @@ export interface NebiusConfig {
 	apiKey: string;
 	model: string;
 	baseUrl?: string;
+	/** Called once per model request (and once per finished decision), for the call log. */
+	log?: (entry: CallLog) => void;
+}
+
+export interface CallLog {
+	/** "request": one HTTP call. "decision": the combined result of a decide(). "fallback": keywords used. */
+	kind: "request" | "decision" | "fallback";
+	/** What it was for, e.g. "decide:fence_attached", "qa", "task". */
+	label: string;
+	model: string;
+	latencyMs: number | null;
+	ok: boolean;
+	error?: string;
+	/** Short result summary: chosen letter and probability, answer, character count. */
+	detail?: string;
+}
+
+export function logCall(cfg: NebiusConfig, entry: CallLog): void {
+	try {
+		cfg.log?.(entry);
+	} catch {
+		// Logging must never break a reply.
+	}
+}
+
+function errorText(err: unknown): string {
+	const e = err as { name?: string; message?: string };
+	if (e?.name === "TimeoutError") return "timeout";
+	return String(e?.message ?? err).slice(0, 300);
 }
 
 export interface Telemetry {
@@ -30,7 +59,37 @@ interface CompletionResponse {
 export async function chat(
 	cfg: NebiusConfig,
 	messages: ChatMessage[],
-	opts: { maxTokens?: number; temperature?: number; json?: boolean } = {},
+	opts: { maxTokens?: number; temperature?: number; json?: boolean; label?: string } = {},
+): Promise<{ text: string; telemetry: Telemetry }> {
+	const started = performance.now();
+	try {
+		const r = await chatOnce(cfg, messages, opts);
+		logCall(cfg, {
+			kind: "request",
+			label: opts.label ?? "chat",
+			model: r.telemetry.model,
+			latencyMs: r.telemetry.latencyMs,
+			ok: true,
+			detail: `${r.text.length} chars`,
+		});
+		return r;
+	} catch (err) {
+		logCall(cfg, {
+			kind: "request",
+			label: opts.label ?? "chat",
+			model: cfg.model,
+			latencyMs: Math.round(performance.now() - started),
+			ok: false,
+			error: errorText(err),
+		});
+		throw err;
+	}
+}
+
+async function chatOnce(
+	cfg: NebiusConfig,
+	messages: ChatMessage[],
+	opts: { maxTokens?: number; temperature?: number; json?: boolean },
 ): Promise<{ text: string; telemetry: Telemetry }> {
 	if (!cfg.apiKey) throw new Error("NEBIUS_API_KEY is not set");
 	if (!cfg.model) throw new Error("NEBIUS_MODEL_ID is not set");
@@ -46,6 +105,7 @@ export async function chat(
 			temperature: opts.temperature ?? 0.4,
 			...(opts.json ? { response_format: { type: "json_object" } } : {}),
 		}),
+		signal: AbortSignal.timeout(15_000),
 	});
 	const latencyMs = Math.round(performance.now() - started);
 	if (!res.ok)
@@ -114,7 +174,39 @@ interface RawCompletion {
 async function rawComplete(
 	cfg: NebiusConfig,
 	body: Record<string, unknown>,
+	label: string,
 	timeoutMs = 15_000,
+	summarise: (data: RawCompletion) => string = (d) => `${d.choices[0]?.text.length ?? 0} chars`,
+): Promise<{ data: RawCompletion; telemetry: Telemetry }> {
+	const started = performance.now();
+	try {
+		const r = await rawCompleteOnce(cfg, body, timeoutMs);
+		logCall(cfg, {
+			kind: "request",
+			label,
+			model: r.telemetry.model,
+			latencyMs: r.telemetry.latencyMs,
+			ok: true,
+			detail: summarise(r.data),
+		});
+		return r;
+	} catch (err) {
+		logCall(cfg, {
+			kind: "request",
+			label,
+			model: cfg.model,
+			latencyMs: Math.round(performance.now() - started),
+			ok: false,
+			error: errorText(err),
+		});
+		throw err;
+	}
+}
+
+async function rawCompleteOnce(
+	cfg: NebiusConfig,
+	body: Record<string, unknown>,
+	timeoutMs: number,
 ): Promise<{ data: RawCompletion; telemetry: Telemetry }> {
 	if (!cfg.apiKey) throw new Error("NEBIUS_API_KEY is not set");
 	if (!cfg.model) throw new Error("NEBIUS_MODEL_ID is not set");
@@ -146,7 +238,7 @@ export async function complete(
 	cfg: NebiusConfig,
 	system: string,
 	user: string,
-	opts: { maxTokens?: number; temperature?: number } = {},
+	opts: { maxTokens?: number; temperature?: number; label?: string } = {},
 ): Promise<{ text: string; telemetry: Telemetry }> {
 	if (!isGlm(cfg.model)) {
 		return chat(
@@ -158,12 +250,16 @@ export async function complete(
 			opts,
 		);
 	}
-	const { data, telemetry } = await rawComplete(cfg, {
-		prompt: glmPrompt(system, user),
-		max_tokens: opts.maxTokens ?? 300,
-		temperature: opts.temperature ?? 0.4,
-		stop: ["<|user|>", "<|observation|>", "<|system|>"],
-	});
+	const { data, telemetry } = await rawComplete(
+		cfg,
+		{
+			prompt: glmPrompt(system, user),
+			max_tokens: opts.maxTokens ?? 300,
+			temperature: opts.temperature ?? 0.4,
+			stop: ["<|user|>", "<|observation|>", "<|system|>"],
+		},
+		opts.label ?? "complete",
+	);
 	return { text: (data.choices[0]?.text ?? "").trim(), telemetry };
 }
 
@@ -194,6 +290,7 @@ export async function decide<K extends string>(
 	question: string,
 	options: Option<K>[],
 	rotations = 2,
+	label = "decide",
 ): Promise<Decision<K>> {
 	if (options.length < 2 || options.length > LETTERS.length) throw new Error("2-10 options");
 	// A slow or failed rotation is dropped; the decision uses whichever rotations came back.
@@ -212,7 +309,17 @@ export async function decide<K extends string>(
 					temperature: 0,
 					logprobs: 20,
 				},
+				`${label}#${r + 1}`,
 				6_000,
+				(d) => {
+					const top = Object.entries(d.choices[0]?.logprobs?.top_logprobs?.[0] ?? {}).sort(
+						(a, b) => b[1] - a[1],
+					)[0];
+					const opt = top ? order[LETTERS.indexOf(top[0].trim().toUpperCase())] : undefined;
+					return top
+						? `top ${JSON.stringify(top[0])}${opt ? `=${opt.key}` : ""} ${Math.exp(top[1]).toFixed(2)}`
+						: "no logprobs";
+				},
 			).then(({ data, telemetry }) => ({ order, data, telemetry }));
 		}),
 	);
@@ -239,8 +346,19 @@ export async function decide<K extends string>(
 		coverage += covered / runs.length;
 		if (covered > 0) for (const o of options) total[o.key] += mass[o.key] / covered / runs.length;
 	}
-	if (coverage === 0) throw new Error("model gave no answer letter");
 	const answer = options.reduce((best, o) => (total[o.key] > total[best.key] ? o : best)).key;
+	logCall(cfg, {
+		kind: "decision",
+		label,
+		model: cfg.model,
+		latencyMs: Math.max(...runs.map((x) => x.telemetry.latencyMs)),
+		ok: coverage > 0,
+		...(coverage > 0 ? {} : { error: "model gave no answer letter" }),
+		detail: `${answer} ${total[answer].toFixed(2)} | ${options
+			.map((o) => `${o.key}:${total[o.key].toFixed(2)}`)
+			.join(" ")} | coverage ${coverage.toFixed(2)} | ${runs.length}/${attempts.length} runs`,
+	});
+	if (coverage === 0) throw new Error("model gave no answer letter");
 	const slowest = runs.reduce((a, b) => (b.telemetry.latencyMs > a.telemetry.latencyMs ? b : a));
 	return {
 		answer,

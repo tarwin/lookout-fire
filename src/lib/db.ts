@@ -55,6 +55,14 @@ const SCHEMA = [
 	`CREATE TABLE IF NOT EXISTS linq_chats (
 		user_id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, updated_at INTEGER NOT NULL
 	)`,
+	// Model calls per incoming message, for debugging. turn_id is the inbound turn they answered.
+	`CREATE TABLE IF NOT EXISTS model_calls (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id TEXT NOT NULL, turn_id INTEGER, kind TEXT NOT NULL, label TEXT NOT NULL,
+		model TEXT, latency_ms INTEGER, ok INTEGER NOT NULL, error TEXT, detail TEXT,
+		created_at INTEGER NOT NULL
+	)`,
+	`CREATE INDEX IF NOT EXISTS model_calls_turn ON model_calls (turn_id)`,
 	// Linq delivers at least once; remember event ids so a retry isn't answered twice.
 	`CREATE TABLE IF NOT EXISTS linq_events (
 		event_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL
@@ -165,7 +173,15 @@ export async function lastInbound(
 
 /** Erases everything stored about a person. Rate-limit counters expire on their own. */
 export async function eraseUser(db: D1Database, userId: string): Promise<void> {
-	const tables = ["users", "task_progress", "turns", "alerts_sent", "outbox", "linq_chats"];
+	const tables = [
+		"users",
+		"task_progress",
+		"turns",
+		"alerts_sent",
+		"outbox",
+		"linq_chats",
+		"model_calls",
+	];
 	await db.batch(
 		tables.map((t) =>
 			db.prepare(`DELETE FROM ${t} WHERE ${t === "users" ? "id" : "user_id"} = ?`).bind(userId),
@@ -179,8 +195,8 @@ export async function logTurn(
 	direction: "in" | "out",
 	text: string,
 	telemetry?: { model: string; latencyMs: number } | null,
-): Promise<void> {
-	await db
+): Promise<number> {
+	const r = await db
 		.prepare(
 			"INSERT INTO turns (user_id, direction, text, model, latency_ms, created_at) VALUES (?, ?, ?, ?, ?, ?)",
 		)
@@ -192,6 +208,51 @@ export async function logTurn(
 			telemetry?.latencyMs ?? null,
 			Date.now(),
 		)
+		.run();
+	return r.meta.last_row_id;
+}
+
+export async function logModelCalls(
+	db: D1Database,
+	userId: string,
+	turnId: number,
+	calls: {
+		kind: string;
+		label: string;
+		model: string;
+		latencyMs: number | null;
+		ok: boolean;
+		error?: string;
+		detail?: string;
+		at: number;
+	}[],
+): Promise<void> {
+	const insert = db.prepare(
+		"INSERT INTO model_calls (user_id, turn_id, kind, label, model, latency_ms, ok, error, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+	);
+	await db.batch(
+		calls.map((c) =>
+			insert.bind(
+				userId,
+				turnId,
+				c.kind,
+				c.label,
+				c.model,
+				c.latencyMs,
+				c.ok ? 1 : 0,
+				c.error ?? null,
+				c.detail ?? null,
+				c.at,
+			),
+		),
+	);
+}
+
+/** The call log is for debugging, so it only keeps the last 30 days. */
+export async function pruneModelCalls(db: D1Database): Promise<void> {
+	await db
+		.prepare("DELETE FROM model_calls WHERE created_at < ?")
+		.bind(Date.now() - 30 * 86_400_000)
 		.run();
 }
 
