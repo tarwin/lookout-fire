@@ -69,6 +69,9 @@ const HELP =
 const WELCOME =
 	"🐾 Hi, I'm Scout from Lookout. I'll text you when a Red Flag Warning or Fire Weather Watch hits your area, and walk you through one quick fire-prep task at a time for your home. What's your ZIP code?";
 
+/** Scout at the lookout tower: sent with the first hello. */
+export const WELCOME_IMAGE = "/img/scout-hero.jpg";
+
 class Turn {
 	replies: string[] = [];
 	media: (string | null)[] = [];
@@ -152,7 +155,7 @@ export async function handleMessage(
 		await saveUser(ctx.db, user);
 		if (user.state === "active")
 			turn.say(`Welcome back! I'm watching ${user.place} again. ${HELP}`);
-		else turn.say(WELCOME);
+		else turn.sayWithImage(WELCOME, WELCOME_IMAGE);
 	} else if (user.state === "stopped") {
 		turn.say("You're unsubscribed. Text START to turn Lookout back on.");
 	} else if (cmd === "HELP") {

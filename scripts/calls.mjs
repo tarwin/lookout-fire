@@ -44,6 +44,15 @@ function query(sql, params = []) {
 	return first.results ?? [];
 }
 
+// Message text comes from anyone who texts Scout, so strip terminal control characters
+// (escape sequences could otherwise rewrite or hide lines in your terminal).
+const clean = (v) =>
+	String(v ?? "").replace(
+		// oxlint-disable-next-line no-control-regex -- matching control characters is the point
+		/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,
+		"·",
+	);
+
 const time = (ms) =>
 	new Date(ms).toLocaleString("en-US", {
 		month: "short",
@@ -58,7 +67,7 @@ function printCalls(turnId) {
 		const status = c.ok ? "ok " : "ERR";
 		const ms = c.latency_ms == null ? "" : `${c.latency_ms}ms`;
 		console.log(
-			`      ${status} ${c.kind.padEnd(8)} ${c.label.padEnd(24)} ${short(c.model).padEnd(16)} ${ms.padStart(7)}  ${c.error ?? c.detail ?? ""}`,
+			`      ${status} ${c.kind.padEnd(8)} ${clean(c.label).padEnd(24)} ${clean(short(c.model)).padEnd(16)} ${ms.padStart(7)}  ${clean(c.error ?? c.detail)}`,
 		);
 	}
 }
@@ -70,7 +79,7 @@ if (flags.has("--failed")) {
 	if (!rows.length) console.log("No failed model calls.");
 	for (const c of rows)
 		console.log(
-			`${time(c.created_at)}  #${c.turn_id} "${c.said ?? ""}"\n      ${c.label} ${c.latency_ms ?? ""}ms ${c.error}`,
+			`${time(c.created_at)}  #${c.turn_id} ${JSON.stringify(clean(c.said))}\n      ${clean(c.label)} ${c.latency_ms ?? ""}ms ${clean(c.error)}`,
 		);
 	process.exit(0);
 }
@@ -95,11 +104,11 @@ for (const msg of inbound.reverse()) {
 				"SELECT * FROM turns WHERE user_id = ? AND id >= ? AND id < COALESCE((SELECT MIN(id) FROM turns WHERE user_id = ? AND direction = 'in' AND id > ?), 9e15) ORDER BY id",
 				[msg.user_id, msg.id, msg.user_id, msg.id],
 			);
-	console.log(`\n── ${msg.user_id.slice(0, 10)}…  ${time(msg.created_at)}`);
+	console.log(`\n── ${clean(msg.user_id).slice(0, 10)}…  ${time(msg.created_at)}`);
 	for (const t of turns) {
 		const mark = t.id === msg.id ? "▶" : " ";
 		console.log(
-			`${mark} #${t.id} ${t.direction === "in" ? "them " : "scout"} ${JSON.stringify(t.text.slice(0, 160))}`,
+			`${mark} #${t.id} ${t.direction === "in" ? "them " : "scout"} ${JSON.stringify(clean(t.text).slice(0, 160))}`,
 		);
 		if (t.direction === "in") printCalls(t.id);
 	}

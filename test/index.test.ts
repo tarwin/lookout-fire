@@ -135,6 +135,13 @@ describe("api", () => {
 		).toBe(true);
 	});
 
+	it("sends Scout's picture with the welcome", async () => {
+		const s = await newSession();
+		const hello = await say(s, "START");
+		expect(hello.replies[0]).toMatch(/I'm Scout from Lookout/);
+		expect(hello.media[0]).toBe("/img/scout-hero.jpg");
+	});
+
 	it("asks only for the missing half of the deck and fence question", async () => {
 		const s = await newSession();
 		await say(s, "START");
