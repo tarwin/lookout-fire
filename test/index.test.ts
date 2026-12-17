@@ -120,6 +120,21 @@ describe("api", () => {
 		expect(stop.replies[0]).toMatch(/unsubscribed/);
 	});
 
+	it("asks only for the missing half of the deck and fence question", async () => {
+		const s = await newSession();
+		await say(s, "START");
+		await say(s, "95814");
+		await say(s, "metal");
+		const half = await say(s, "we have a wood deck");
+		expect(half.replies[0]).toBe(
+			"Got it. And does a wood fence touch or connect to the house? Yes or no.",
+		);
+		const rest = await say(s, "no");
+		expect(rest.replies[0]).toMatch(/Trees or big bushes/);
+		const status = await say(s, "a few");
+		expect(status.replies[0]).toMatch(/vents/);
+	});
+
 	it("mirrors turns with no raw contact details", async () => {
 		const s = await newSession();
 		await say(s, "START");

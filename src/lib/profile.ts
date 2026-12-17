@@ -40,6 +40,24 @@ export function nextQuestion(p: Profile): (typeof QUESTIONS)[number] | null {
 	return QUESTIONS.find((q) => q.fields.some((f) => p[f] === undefined)) ?? null;
 }
 
+const FOLLOW_UPS: Partial<Record<keyof Profile, string>> = {
+	deck: "Got it. And is there a wood deck or porch? Yes or no.",
+	fence_attached: "Got it. And does a wood fence touch or connect to the house? Yes or no.",
+};
+
+/**
+ * What Scout is asking right now: the next question, or, if part of it is already answered,
+ * a short follow-up about just the missing part.
+ */
+export function currentAsk(p: Profile): { fields: (keyof Profile)[]; text: string } | null {
+	const q = nextQuestion(p);
+	if (!q) return null;
+	const missing = q.fields.filter((f) => p[f] === undefined);
+	const only = missing.length === 1 && q.fields.length > 1 ? missing[0] : undefined;
+	const follow = only ? FOLLOW_UPS[only] : undefined;
+	return follow ? { fields: missing, text: follow } : { fields: missing, text: q.text };
+}
+
 const ROOFS: Roof[] = ["metal", "tile", "asphalt", "wood_shake", "unknown"];
 const TREES: Trees[] = ["none", "few", "lots"];
 const VENTS: Vents[] = ["covered", "not_covered", "unknown"];
@@ -144,14 +162,24 @@ export async function extractProfile(
 Question they were just asked: "${asked?.text ?? "(none)"}"
 Their reply: <reply>${message.replace(/<\/?reply>/gi, "")}</reply>
 Short replies like "yes", "no" or "a few" answer the question they were just asked.`;
+	// A field whose calls all failed (slow start, rate limit) is retried once, so one dropped
+	// call can't silently leave half an answer blank.
+	const decideField = (f: keyof Profile) =>
+		decide(cfg, state, FIELD_CHOICES[f].question, FIELD_CHOICES[f].options).then((d) => ({
+			field: f,
+			d,
+		}));
 	const settled = await Promise.allSettled(
 		fields.map((f) =>
-			decide(cfg, state, FIELD_CHOICES[f].question, FIELD_CHOICES[f].options).then((d) => ({
-				field: f,
-				d,
-			})),
+			decideField(f).catch((err: unknown) => {
+				console.warn("decision failed, retrying", f, String(err).slice(0, 160));
+				return decideField(f);
+			}),
 		),
 	);
+	for (const [i, r] of settled.entries()) {
+		if (r.status === "rejected") console.error("decision failed twice", fields[i], r.reason);
+	}
 	const decisions = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
 	if (decisions.length === 0) {
 		const err = settled.find((r) => r.status === "rejected");
@@ -216,7 +244,10 @@ export function keywordProfile(message: string, asked: (keyof Profile)[]): Profi
 		else if (no) p.vents = "not_covered";
 		else if (yes || /mesh|screen|covered/.test(m)) p.vents = "covered";
 	}
-	return p;
+	// Only fill what was asked, so a short "no" to a follow-up can't overwrite an earlier answer.
+	return Object.fromEntries(
+		Object.entries(p).filter(([k]) => asked.includes(k as keyof Profile)),
+	) as Profile;
 }
 
 /** True when the clause mentioning `word` negates it: "no fence", "fence isn't attached", "deck: no". */

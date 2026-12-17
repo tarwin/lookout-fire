@@ -32,6 +32,7 @@ import {
 import { complete, type NebiusConfig, type Telemetry } from "./nebius.ts";
 import { redact } from "./privacy.ts";
 import {
+	currentAsk,
 	describeProfile,
 	extractProfile,
 	type Extraction,
@@ -316,7 +317,7 @@ export function shareMessages(publicNumber?: string): string[] {
 }
 
 async function onAnswer(ctx: BrainContext, user: User, text: string, turn: Turn) {
-	const q = nextQuestion(user.profile);
+	const q = currentAsk(user.profile);
 	let found: Profile;
 	let unsure: Extraction["unsure"] = null;
 	try {
@@ -330,7 +331,7 @@ async function onAnswer(ctx: BrainContext, user: User, text: string, turn: Turn)
 	}
 
 	const profile = { ...user.profile, ...found };
-	const next = nextQuestion(profile);
+	const next = currentAsk(profile);
 	if (Object.keys(found).length === 0 && next) {
 		turn.say(
 			unsure
