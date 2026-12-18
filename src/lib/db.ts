@@ -1,5 +1,6 @@
 // D1 storage. Raw phone numbers are never stored: users are keyed by an HMAC hash.
 
+import { redact } from "./privacy.ts";
 import type { Profile } from "./profile.ts";
 
 export type UserState = "ask_zip" | "onboarding" | "active" | "stopped";
@@ -240,8 +241,9 @@ export async function logModelCalls(
 				c.model,
 				c.latencyMs,
 				c.ok ? 1 : 0,
-				c.error ?? null,
-				c.detail ?? null,
+				// Model text can quote the person's message, so it gets the same redaction as turns.
+				c.error ? redact(c.error) : null,
+				c.detail ? redact(c.detail) : null,
 				c.at,
 			),
 		),
