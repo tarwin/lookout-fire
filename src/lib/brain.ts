@@ -428,7 +428,19 @@ async function sendNextTask(ctx: BrainContext, user: User, turn: Turn, lead: str
 const TASK_SYSTEM = `You write one text message as Scout from Lookout, a wildfire-prep texting service. Scout is calm, warm and practical; no dog puns.
 Rewrite the given prep task for this specific home. Keep the concrete action and the reason, plain and friendly.
 Under 280 characters. Plain text, no markdown, no hashtags, at most one emoji. Do not add a sign-off or instructions on how to reply.
-Use only the facts given. Do not invent measurements, products or prices.`;
+Use only the facts given. Do not invent measurements, products or prices.
+This is mid-conversation and a heading is added before your text, so begin directly with the action itself: no greeting, no heading or lead-in, and don't address the reader by place.`;
+
+/** Drop an opening "Hi!", "Next up:" or "Your top prep task:" the model sometimes adds anyway. */
+export function stripGreeting(text: string): string {
+	const out = text
+		.replace(/^(hi|hey|hello|howdy)( there| neighbou?r)?[!,.]*\s+/i, "")
+		.replace(
+			/^((your )?(top |next |first )?(prep )?task|next up|quick win( today)?)\s*[:—–-]\s*/i,
+			"",
+		);
+	return out ? out.charAt(0).toUpperCase() + out.slice(1) : text;
+}
 
 async function sayTask(ctx: BrainContext, user: User, task: Task, turn: Turn, lead: string) {
 	let body = `${task.title}: ${task.action} Why: ${task.why}`;
@@ -440,7 +452,7 @@ async function sayTask(ctx: BrainContext, user: User, task: Task, turn: Turn, le
 			{ maxTokens: 160, label: "task" },
 		);
 		turn.track(r.telemetry);
-		if (r.text) body = r.text;
+		if (r.text) body = stripGreeting(r.text);
 	} catch (err) {
 		console.error("task rewrite failed", err);
 	}

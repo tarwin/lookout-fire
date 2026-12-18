@@ -3,7 +3,8 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { keywordProfile } from "../src/lib/profile.ts";
 import { fireLevel } from "../src/lib/fireWeather.ts";
-import { decide } from "../src/lib/nebius.ts";
+import { decide, looksLikeReasoning } from "../src/lib/nebius.ts";
+import { stripGreeting } from "../src/lib/brain.ts";
 import { ipBucket, redact } from "../src/lib/privacy.ts";
 import { rankTasks } from "../src/lib/tasks.ts";
 import { signSession, verifySession } from "../src/lib/turnstile.ts";
@@ -347,6 +348,34 @@ describe("logic", () => {
 		expect(d.answer).toBe("wood");
 		expect(d.probability).toBeCloseTo(1, 5); // 0.9 on the letter, renormalised over letters
 		expect(d.coverage).toBeCloseTo(0.9, 5);
+	});
+
+	it("spots a reply that is the model thinking aloud", () => {
+		expect(
+			looksLikeReasoning("The user is asking about plants near the house. Keep under 320 chars."),
+		).toBe(true);
+		expect(looksLikeReasoning("Key points: gravel. Draft: Keep the first 5 ft clear.")).toBe(true);
+		expect(
+			looksLikeReasoning(
+				"Keep the first 5 ft lean and green: low, irrigated plants. The user manual for your sprinklers helps too.",
+			),
+		).toBe(false);
+	});
+
+	it("drops a greeting the model puts in front of a task", () => {
+		expect(stripGreeting("Hi! Quick win for your place: swap the fence.")).toBe(
+			"Quick win for your place: swap the fence.",
+		);
+		expect(stripGreeting("Hey there, your gutters need a clean.")).toBe(
+			"Your gutters need a clean.",
+		);
+		expect(stripGreeting("Your top prep task: clear the first 5 feet.")).toBe(
+			"Clear the first 5 feet.",
+		);
+		expect(stripGreeting("Next up: rake the gutters.")).toBe("Rake the gutters.");
+		expect(stripGreeting("Highly flammable mulch should go.")).toBe(
+			"Highly flammable mulch should go.",
+		);
 	});
 
 	it("rates fire weather from humidity and gusts", () => {

@@ -1044,3 +1044,35 @@ footer {
 	width: 100%;
 	height: auto;
 }
+
+/* Tap-to-send suggestions under Scout's last message */
+.thread .chips {
+	align-self: stretch;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 6px;
+	max-width: 100%;
+	padding: 4px 0 2px;
+	background: none;
+}
+.thread .chips::before,
+.thread .chips::after {
+	display: none;
+}
+.thread .chips button {
+	font: inherit;
+	font-size: 13px;
+	line-height: 1;
+	padding: 7px 12px;
+	border-radius: 999px;
+	border: 1px solid var(--imsg-blue, #0a84ff);
+	background: #fff;
+	color: var(--imsg-blue, #0a84ff);
+	cursor: pointer;
+}
+.thread .chips button:hover,
+.thread .chips button:focus-visible {
+	background: var(--imsg-blue, #0a84ff);
+	color: #fff;
+}

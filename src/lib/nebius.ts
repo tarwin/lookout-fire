@@ -161,8 +161,20 @@ export function isGlm(model: string): boolean {
 	return /glm/i.test(model);
 }
 
+// Instructions go in the user turn, as in the cookbook. With a separate system turn GLM ignored
+// the closed think block and wrote its reasoning as the reply in 5 of 8 tries; this way, 0 of 10.
 function glmPrompt(system: string | null, user: string): string {
-	return `[gMASK]<sop>${system ? `<|system|>\n${system}` : ""}<|user|>\n${user}<|assistant|>\n</think>`;
+	return `[gMASK]<sop><|user|>\n${system ? `${system}\n\n` : ""}${user}<|assistant|>\n</think>`;
+}
+
+/** True when a reply reads like the model thinking aloud rather than answering. */
+export function looksLikeReasoning(text: string): boolean {
+	return (
+		/^(the user|user (is|asks|wants)|okay,? (so|the)|let me|i (need|should) )/i.test(text) ||
+		/\b(draft|key points|constraints):/i.test(text) ||
+		/\b(under|keep it under|within) \d+ char/i.test(text) ||
+		/<\/?think>/i.test(text)
+	);
 }
 
 interface RawCompletion {
@@ -250,17 +262,34 @@ export async function complete(
 			opts,
 		);
 	}
-	const { data, telemetry } = await rawComplete(
-		cfg,
-		{
-			prompt: glmPrompt(system, user),
-			max_tokens: opts.maxTokens ?? 300,
-			temperature: opts.temperature ?? 0.4,
-			stop: ["<|user|>", "<|observation|>", "<|system|>"],
-		},
-		opts.label ?? "complete",
-	);
-	return { text: (data.choices[0]?.text ?? "").trim(), telemetry };
+	const body = {
+		prompt: glmPrompt(system, user),
+		max_tokens: opts.maxTokens ?? 300,
+		temperature: opts.temperature ?? 0.4,
+		stop: ["<|user|>", "<|observation|>", "<|system|>"],
+	};
+	const label = opts.label ?? "complete";
+	// One retry when Nebius is busy (429) or briefly down (5xx); anything else fails at once.
+	const { data, telemetry } = await rawComplete(cfg, body, label, 10_000).catch((err: unknown) => {
+		if (!/failed \((429|5\d\d)\)|timeout/i.test(String(err))) throw err;
+		return new Promise<void>((r) => setTimeout(r, 400)).then(() =>
+			rawComplete(cfg, body, `${label} retry`, 10_000),
+		);
+	});
+	const text = (data.choices[0]?.text ?? "").trim();
+	if (looksLikeReasoning(text)) {
+		logCall(cfg, {
+			kind: "fallback",
+			label: opts.label ?? "complete",
+			model: cfg.model,
+			latencyMs: telemetry.latencyMs,
+			ok: false,
+			error: "reply looked like reasoning; dropped",
+			detail: text.slice(0, 200),
+		});
+		throw new Error("model reply looked like reasoning");
+	}
+	return { text, telemetry };
 }
 
 export interface Option<K extends string> {
