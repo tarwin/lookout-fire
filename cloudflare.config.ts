@@ -9,12 +9,16 @@ export default defineConfig({
 		observability: { enabled: true },
 		domains: ["helpscoutlookout.com", "www.helpscoutlookout.com"],
 		env: {
-			DB: bindings.d1({ name: "lookout-db" }),
+			// The id also makes `npm run dev` use the local database that db:migrate:local updates.
+			DB: bindings.d1({ id: "882b61cf-c4a0-4458-9950-5d55d5ee7819" }),
 			// Absolute origin for images sent in texts.
 			PUBLIC_ORIGIN: bindings.text("https://helpscoutlookout.com"),
 			NEBIUS_BASE_URL: bindings.text("https://api.tokenfactory.nebius.com/v1"),
 			NEBIUS_API_KEY: bindings.secret(),
 			NEBIUS_MODEL_ID: bindings.secret(),
+			// PostHog AI events and logs. Not secrets: the same public project token is in public/index.html.
+			POSTHOG_PROJECT_TOKEN: bindings.text("phc_nHpYE2QNcZysva28dVJ7kycaTnNjPU93nMAyuoxUBKDB"),
+			POSTHOG_HOST: bindings.text("https://us.i.posthog.com"),
 			HASH_SECRET: bindings.secret(),
 			TURNSTILE_SECRET: bindings.secret(),
 			LINQ_API_KEY: bindings.secret(),

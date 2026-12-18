@@ -3,9 +3,9 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { keywordProfile } from "../src/lib/profile.ts";
 import { fireLevel } from "../src/lib/fireWeather.ts";
-import { decide, looksLikeReasoning } from "../src/lib/nebius.ts";
+import { chat, decide, looksLikeReasoning } from "../src/lib/nebius.ts";
 import { stripGreeting } from "../src/lib/brain.ts";
-import { ipBucket, redact } from "../src/lib/privacy.ts";
+import { analyticsId, ipBucket, redact } from "../src/lib/privacy.ts";
 import { rankTasks } from "../src/lib/tasks.ts";
 import { signSession, verifySession } from "../src/lib/turnstile.ts";
 import { webhookSignature } from "../src/lib/linq.ts";
@@ -429,7 +429,6 @@ describe("scheduled texts", () => {
 
 	async function subscriber(): Promise<string> {
 		const id = `u_test${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
-		await runSweep(env.DB, 0); // makes sure the schema exists
 		await env.DB.prepare(
 			`INSERT INTO users (id, state, zip, place, lat, lon, profile, current_task, tz, created_at, updated_at)
 			VALUES (?, 'active', '95814', 'Sacramento, CA', 38.58, -121.49, '{}', NULL, 'America/Los_Angeles', 0, 0)`,
@@ -482,5 +481,41 @@ describe("scheduled texts", () => {
 		const texts = await queued(id);
 		expect(texts).toHaveLength(1);
 		expect(texts[0]?.text).toMatch(/warning for Sacramento, CA has ended/);
+	});
+});
+
+describe("analytics privacy", () => {
+	it("keys the analytics id with the secret", async () => {
+		const id = await analyticsId("secret-a", "u_123");
+		expect(id).toMatch(/^a_[0-9a-f]{24}$/);
+		expect(await analyticsId("secret-a", "u_123")).toBe(id);
+		expect(await analyticsId("secret-b", "u_123")).not.toBe(id);
+	});
+
+	it("never passes message or error text to the observer", async () => {
+		const events: unknown[] = [];
+		const cfg = {
+			apiKey: "k",
+			model: "m",
+			baseUrl: "https://nebius.invalid/v1",
+			trace: { id: "t", sessionId: "a_1" },
+			observe: (e: unknown) => events.push(e),
+		};
+		const realFetch = globalThis.fetch;
+		const answers = [
+			Response.json({ choices: [{ message: { content: "private answer" } }] }),
+			new Response("private error", { status: 400 }),
+		];
+		globalThis.fetch = async () => answers.shift()!;
+		try {
+			const ask = () => chat(cfg, [{ role: "user", content: "private question" }]);
+			await ask();
+			await expect(ask()).rejects.toThrow();
+		} finally {
+			globalThis.fetch = realFetch;
+		}
+		expect(events).toHaveLength(2);
+		expect(JSON.stringify(events)).not.toContain("private");
+		expect(events[1]).toMatchObject({ error: "http_400" });
 	});
 });

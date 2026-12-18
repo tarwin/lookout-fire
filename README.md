@@ -30,8 +30,11 @@ npm install
 cp .env.example .env   # add NEBIUS_API_KEY, NEBIUS_MODEL_ID, HASH_SECRET
 npm run models         # list live Nebius model IDs
 npm run calls -- "some text"   # what the model did for messages containing that text (add --thread, or --failed)
+npm run db:migrate:local   # create or update the local database tables
 npm run dev            # http://localhost:8787
 npm test
 ```
+
+The database schema lives in `migrations/`. To change it, add a new numbered `.sql` file and never edit one that has been applied. `npm run deploy` applies pending migrations to production, then deploys.
 
 Fire guidance follows common CAL FIRE and NFPA Firewise zone advice. Lookout gives general preparation guidance; in an emergency, follow local officials and call 911.

@@ -96,6 +96,7 @@ function fake(url: URL): Response {
 	if (url.hostname === "challenges.cloudflare.com") {
 		return Response.json({ success: false, "error-codes": ["invalid-input-response"] });
 	}
+	if (url.hostname === "us.i.posthog.com") return Response.json({ status: 1 });
 	return Response.json({ error: `offline test: ${url.hostname} is not faked` }, { status: 503 });
 }
 

@@ -9,6 +9,45 @@ export interface NebiusConfig {
 	baseUrl?: string;
 	/** Called once per model request (and once per finished decision), for the call log. */
 	log?: (entry: CallLog) => void;
+	/** One conversation turn: every model call in it shares the trace id (AI Observability). */
+	trace?: { id: string; sessionId: string };
+	/** Called once per model request with the generation, for AI Observability. Must never throw. */
+	observe?: (event: GenerationEvent) => void;
+}
+
+/** One model request, as AI Observability records it. Never add message text: DELETE can't erase it there. */
+export interface GenerationEvent {
+	traceId: string;
+	sessionId: string;
+	/** What it was for, e.g. "qa", "task", "decide:fence_attached#1". */
+	label: string;
+	model: string;
+	baseUrl: string;
+	/** "chat/completions" or "completions" (GLM raw prompts). */
+	endpoint: string;
+	inputTokens?: number;
+	outputTokens?: number;
+	latencyMs: number;
+	temperature?: number;
+	maxTokens?: number;
+	error?: string;
+}
+
+function observeGeneration(
+	cfg: NebiusConfig,
+	e: Omit<GenerationEvent, "traceId" | "sessionId" | "baseUrl">,
+): void {
+	if (!cfg.observe || !cfg.trace) return;
+	try {
+		cfg.observe({
+			...e,
+			traceId: cfg.trace.id,
+			sessionId: cfg.trace.sessionId,
+			baseUrl: cfg.baseUrl ?? DEFAULT_BASE_URL,
+		});
+	} catch {
+		// Observability must never break a reply.
+	}
 }
 
 export interface CallLog {
@@ -38,6 +77,14 @@ function errorText(err: unknown): string {
 	return String(e?.message ?? err).slice(0, 300);
 }
 
+/** The kind of failure only, safe to send elsewhere: the full message can quote the request. */
+function errorKind(err: unknown): string {
+	const text = errorText(err);
+	const status = /^Nebius request failed \((\d+)\)/.exec(text)?.[1];
+	if (status) return `http_${status}`;
+	return text === "timeout" ? "timeout" : "error";
+}
+
 export interface Telemetry {
 	provider: "Nebius Token Factory";
 	model: string;
@@ -53,7 +100,7 @@ export interface ChatMessage {
 interface CompletionResponse {
 	model?: string;
 	choices: { message: { content: string | null } }[];
-	usage?: { completion_tokens?: number };
+	usage?: { prompt_tokens?: number; completion_tokens?: number };
 }
 
 export async function chat(
@@ -82,6 +129,15 @@ export async function chat(
 			ok: false,
 			error: errorText(err),
 		});
+		observeGeneration(cfg, {
+			label: opts.label ?? "chat",
+			model: cfg.model,
+			endpoint: "chat/completions",
+			latencyMs: Math.round(performance.now() - started),
+			temperature: opts.temperature ?? 0.4,
+			maxTokens: opts.maxTokens ?? 300,
+			error: errorKind(err),
+		});
 		throw err;
 	}
 }
@@ -89,7 +145,7 @@ export async function chat(
 async function chatOnce(
 	cfg: NebiusConfig,
 	messages: ChatMessage[],
-	opts: { maxTokens?: number; temperature?: number; json?: boolean },
+	opts: { maxTokens?: number; temperature?: number; json?: boolean; label?: string },
 ): Promise<{ text: string; telemetry: Telemetry }> {
 	if (!cfg.apiKey) throw new Error("NEBIUS_API_KEY is not set");
 	if (!cfg.model) throw new Error("NEBIUS_MODEL_ID is not set");
@@ -113,6 +169,16 @@ async function chatOnce(
 
 	const data: CompletionResponse = await res.json();
 	const tokens = data.usage?.completion_tokens;
+	observeGeneration(cfg, {
+		label: opts.label ?? "chat",
+		model: data.model ?? cfg.model,
+		endpoint: "chat/completions",
+		inputTokens: data.usage?.prompt_tokens,
+		outputTokens: tokens,
+		latencyMs,
+		temperature: opts.temperature ?? 0.4,
+		maxTokens: opts.maxTokens ?? 300,
+	});
 	return {
 		text: (data.choices[0]?.message.content ?? "").trim(),
 		telemetry: {
@@ -180,7 +246,7 @@ export function looksLikeReasoning(text: string): boolean {
 interface RawCompletion {
 	model?: string;
 	choices: { text: string; logprobs?: { top_logprobs?: Record<string, number>[] } }[];
-	usage?: { completion_tokens?: number };
+	usage?: { prompt_tokens?: number; completion_tokens?: number };
 }
 
 async function rawComplete(
@@ -192,7 +258,7 @@ async function rawComplete(
 ): Promise<{ data: RawCompletion; telemetry: Telemetry }> {
 	const started = performance.now();
 	try {
-		const r = await rawCompleteOnce(cfg, body, timeoutMs);
+		const r = await rawCompleteOnce(cfg, body, timeoutMs, label);
 		logCall(cfg, {
 			kind: "request",
 			label,
@@ -211,6 +277,15 @@ async function rawComplete(
 			ok: false,
 			error: errorText(err),
 		});
+		observeGeneration(cfg, {
+			label,
+			model: cfg.model,
+			endpoint: "completions",
+			latencyMs: Math.round(performance.now() - started),
+			temperature: typeof body.temperature === "number" ? body.temperature : undefined,
+			maxTokens: typeof body.max_tokens === "number" ? body.max_tokens : undefined,
+			error: errorKind(err),
+		});
 		throw err;
 	}
 }
@@ -219,6 +294,7 @@ async function rawCompleteOnce(
 	cfg: NebiusConfig,
 	body: Record<string, unknown>,
 	timeoutMs: number,
+	label: string,
 ): Promise<{ data: RawCompletion; telemetry: Telemetry }> {
 	if (!cfg.apiKey) throw new Error("NEBIUS_API_KEY is not set");
 	if (!cfg.model) throw new Error("NEBIUS_MODEL_ID is not set");
@@ -234,6 +310,16 @@ async function rawCompleteOnce(
 		throw new Error(`Nebius request failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
 	const data: RawCompletion = await res.json();
 	const tokens = data.usage?.completion_tokens;
+	observeGeneration(cfg, {
+		label,
+		model: data.model ?? cfg.model,
+		endpoint: "completions",
+		inputTokens: data.usage?.prompt_tokens,
+		outputTokens: tokens,
+		latencyMs,
+		temperature: typeof body.temperature === "number" ? body.temperature : undefined,
+		maxTokens: typeof body.max_tokens === "number" ? body.max_tokens : undefined,
+	});
 	return {
 		data,
 		telemetry: {

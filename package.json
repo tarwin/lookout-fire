@@ -7,7 +7,9 @@
 	"scripts": {
 		"dev": "cf dev",
 		"build": "cf build",
-		"deploy": "cf deploy",
+		"deploy": "npm run db:migrate && cf deploy",
+		"db:migrate": "cf d1 migrations apply 882b61cf-c4a0-4458-9950-5d55d5ee7819",
+		"db:migrate:local": "cf d1 migrations apply 882b61cf-c4a0-4458-9950-5d55d5ee7819 --local",
 		"check": "cf workers types && vp check",
 		"format": "vp fmt",
 		"test": "vp test",
@@ -16,6 +18,9 @@
 		"models": "node --env-file-if-exists=.env scripts/zip.ts --models",
 		"calls": "node scripts/calls.mjs",
 		"og": "\"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome\" --headless=new --hide-scrollbars --force-device-scale-factor=1 --window-size=1200,630 --screenshot=og.png \"file://$PWD/scripts/og-card.html\" && sips -s format jpeg -s formatOptions 88 og.png --out public/og.jpg && rm og.png"
+	},
+	"dependencies": {
+		"posthog-node": "^6.13.1"
 	},
 	"devDependencies": {
 		"@cloudflare/vite-plugin": "^2.0.0",

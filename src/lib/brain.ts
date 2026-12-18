@@ -3,7 +3,6 @@
 
 import {
 	clearTasks,
-	ensureSchema,
 	eraseUser,
 	getUser,
 	lastInbound,
@@ -31,7 +30,7 @@ import {
 	type RedFlagHistory,
 } from "./fireWeather.ts";
 import { complete, logCall, type CallLog, type NebiusConfig, type Telemetry } from "./nebius.ts";
-import { redact } from "./privacy.ts";
+import { analyticsId, redact } from "./privacy.ts";
 import {
 	currentAsk,
 	describeProfile,
@@ -45,6 +44,8 @@ import { rankTasks, taskByKey, taskImage, type Task } from "./tasks.ts";
 
 export interface BrainContext {
 	db: D1Database;
+	/** Keys the analytics id. */
+	hashSecret: string;
 	nebius: NebiusConfig;
 	/** The public Lookout number, for SHARE. */
 	publicNumber?: string;
@@ -119,12 +120,16 @@ export async function handleMessage(
 	userId: string,
 	rawText: string,
 ): Promise<BrainResult> {
-	await ensureSchema(ctx.db);
 	const { text, cmd } = normalise(rawText);
 	const turn = new Turn();
 	// Every model call this message causes, written next to the message for debugging.
 	const calls: (CallLog & { at: number })[] = [];
-	ctx = { ...ctx, nebius: { ...ctx.nebius, log: (e) => calls.push({ ...e, at: Date.now() }) } };
+	// One AI Observability trace per message; the session is the whole conversation with this person.
+	const trace = { id: crypto.randomUUID(), sessionId: await analyticsId(ctx.hashSecret, userId) };
+	ctx = {
+		...ctx,
+		nebius: { ...ctx.nebius, trace, log: (e) => calls.push({ ...e, at: Date.now() }) },
+	};
 
 	let user = await getUser(ctx.db, userId);
 	const previous = await lastInbound(ctx.db, userId);

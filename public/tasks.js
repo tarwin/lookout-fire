@@ -26,6 +26,10 @@ if (cards.length && dialog) {
 		if (!desktop.matches) return;
 		show(i);
 		dialog.showModal();
+		window.posthog?.capture("task_card_viewed", {
+			task_title: cards[index].querySelector("h3").textContent.trim(),
+			task_position: index + 1,
+		});
 	};
 
 	// Make cards keyboard-reachable only while they actually open something.

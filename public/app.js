@@ -15,6 +15,7 @@ async function setupTextButton() {
 		cta.textContent = `Text START to ${pretty}`;
 		cta.classList.remove("is-pending");
 		cta.removeAttribute("aria-disabled");
+		cta.addEventListener("click", () => window.posthog?.capture("sms_cta_clicked"));
 		document.querySelector("#sms-note").textContent =
 			"Opens Messages with START ready to send. Reply STOP anytime.";
 	} catch {
@@ -132,6 +133,7 @@ async function session() {
 	const data = await res.json();
 	if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 	store.set(JSON.stringify(data));
+	window.posthog?.capture("chat_session_started");
 	return data.session;
 }
 
@@ -203,7 +205,7 @@ function chips(options) {
 		b.addEventListener("click", () => {
 			li.remove();
 			if (action) action();
-			else if (!input.disabled) void send(text);
+			else if (!input.disabled) void send(text, "chip");
 		});
 		li.append(b);
 	}
@@ -265,6 +267,7 @@ const SAMPLE = [
 ];
 
 async function playSample() {
+	window.posthog?.capture("chat_sample_played");
 	thread.replaceChildren();
 	stamp();
 	add("meta", "Sample conversation (Sacramento, Dec 17)");
@@ -286,6 +289,7 @@ async function playSample() {
 }
 
 function resetChat() {
+	window.posthog?.capture("chat_reset");
 	store.clear();
 	thread.replaceChildren();
 	stamp();
@@ -293,7 +297,8 @@ function resetChat() {
 	chips([{ label: "START", text: "START" }]);
 }
 
-async function send(text) {
+async function send(text, source = "typed") {
+	window.posthog?.capture("chat_message_sent", { message_length: text.length, source });
 	for (const old of thread.querySelectorAll(".delivered, .chips")) old.remove();
 	add("me", text);
 	const sending = add("delivered", "Sending…");
@@ -310,9 +315,16 @@ async function send(text) {
 			if (image) addImage(image);
 			add("them", reply);
 		}
+		window.posthog?.capture("chat_reply_received", {
+			reply_count: data.replies.length,
+			has_media: Boolean(data.media?.some(Boolean)),
+		});
 		chips(suggestionsFor(data.replies.at(-1) ?? ""));
 	} catch (err) {
 		typing.remove();
+		window.posthog?.capture("chat_message_failed", {
+			reason: err instanceof CheckError ? "human_check" : "api_error",
+		});
 		if (err instanceof CheckError) {
 			add(
 				"meta",

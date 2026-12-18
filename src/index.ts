@@ -2,10 +2,10 @@
 // health check, and a scheduled fire-alert sweep.
 
 import { env } from "cloudflare:workers";
+import { observeGeneration } from "./lib/aiobs.ts";
 import { handleMessage, isStop, type BrainContext } from "./lib/brain.ts";
 import {
 	allow,
-	ensureSchema,
 	firstDelivery,
 	pruneLinqEvents,
 	pruneModelCalls,
@@ -14,6 +14,7 @@ import {
 	rememberChat,
 } from "./lib/db.ts";
 import { inboundMessage, LinqClient, verifyWebhook, type InboundMessage } from "./lib/linq.ts";
+import { log } from "./lib/logs.ts";
 import { DEFAULT_BASE_URL } from "./lib/nebius.ts";
 import { hashPerson, ipBucket, redact } from "./lib/privacy.ts";
 import { flushOutbox, runSweep } from "./lib/sweep.ts";
@@ -27,10 +28,12 @@ function secret(value: string | undefined): string {
 function context(): BrainContext {
 	return {
 		db: env.DB,
+		hashSecret: env.HASH_SECRET,
 		nebius: {
 			apiKey: secret(env.NEBIUS_API_KEY),
 			model: secret(env.NEBIUS_MODEL_ID),
 			baseUrl: env.NEBIUS_BASE_URL || DEFAULT_BASE_URL,
+			observe: observeGeneration,
 		},
 		publicNumber: secret(env.LINQ_NUMBER) || undefined,
 	};
@@ -62,7 +65,6 @@ async function newSession(request: Request): Promise<Response> {
 	} catch {
 		return json({ error: 'Send JSON: { "turnstile": "<token>" }' }, 400);
 	}
-	await ensureSchema(env.DB);
 	const rawIp = request.headers.get("CF-Connecting-IP");
 	const ipKey = await hashPerson(env.HASH_SECRET, `ip:${ipBucket(rawIp ?? "unknown")}`);
 	if (
@@ -94,7 +96,6 @@ async function brain(request: Request): Promise<Response> {
 	if (!session) return json({ error: "Chat session missing or expired.", needsSession: true }, 401);
 
 	// The web tester spends real model tokens, so cap it per visitor and per session.
-	await ensureSchema(env.DB);
 	const ip = ipBucket(request.headers.get("CF-Connecting-IP") ?? "unknown");
 	const ipKey = await hashPerson(env.HASH_SECRET, `ip:${ip}`);
 	// Web tester IDs start with "w_". Only these ever appear in the public mirror.
@@ -118,7 +119,13 @@ async function brain(request: Request): Promise<Response> {
 	}
 	const started = Date.now();
 	const result = await handleMessage(ctx, userId, text);
-	return json({ ...result, totalMs: Date.now() - started });
+	const totalMs = Date.now() - started;
+	log.info("web chat message handled", {
+		total_ms: totalMs,
+		reply_count: result.replies.length,
+		model_budget_spent: !ctx.nebius.apiKey,
+	});
+	return json({ ...result, totalMs });
 }
 
 const TEXT_LIMITS = {
@@ -150,9 +157,16 @@ async function linqWebhook(
 	}
 	const msg = inboundMessage(event);
 	if (!msg) return json({ ok: true, ignored: true });
-	await ensureSchema(env.DB);
 	if (!(await firstDelivery(env.DB, msg.eventId))) return json({ ok: true, duplicate: true });
-	waitUntil(replyToText(msg).catch((err: unknown) => console.error("linq reply failed", err)));
+	log.info("linq inbound text accepted", { has_text: Boolean(msg.text) });
+	waitUntil(
+		replyToText(msg).catch((err: unknown) => {
+			console.error("linq reply failed", err);
+			log.error("linq reply failed", {
+				error: err instanceof Error ? err.name : "unknown",
+			});
+		}),
+	);
 	return json({ ok: true });
 }
 
@@ -213,7 +227,6 @@ function config(): Response {
 }
 
 async function turns(): Promise<Response> {
-	await ensureSchema(env.DB);
 	const rows = await recentTurns(env.DB, 5);
 	return json({
 		turns: rows.map((r) => ({
@@ -245,12 +258,21 @@ async function health(): Promise<Response> {
 
 /** Every 10 minutes: housekeeping, then warnings, all-clears, heads-ups and weekly tasks. */
 async function scheduledWork(): Promise<void> {
-	await ensureSchema(env.DB);
-	await pruneRateLimits(env.DB);
-	await pruneLinqEvents(env.DB);
-	await pruneModelCalls(env.DB);
-	await runSweep(env.DB);
-	await flushOutbox(env.DB, linq(), env.PUBLIC_ORIGIN);
+	const started = Date.now();
+	try {
+		await pruneRateLimits(env.DB);
+		await pruneLinqEvents(env.DB);
+		await pruneModelCalls(env.DB);
+		await runSweep(env.DB);
+		await flushOutbox(env.DB, linq(), env.PUBLIC_ORIGIN);
+	} catch (err) {
+		log.error("scheduled sweep failed", {
+			duration_ms: Date.now() - started,
+			error: err instanceof Error ? err.name : "unknown",
+		});
+		throw err;
+	}
+	log.info("scheduled sweep finished", { duration_ms: Date.now() - started });
 }
 
 export default {

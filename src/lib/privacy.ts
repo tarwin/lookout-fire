@@ -18,6 +18,11 @@ export async function hashPerson(secret: string, raw: string): Promise<string> {
 	return `u_${hex.slice(0, 24)}`;
 }
 
+/** Id for analytics: stable per person, and can't be matched to the stored user id without the secret. */
+export async function analyticsId(secret: string, userId: string): Promise<string> {
+	return (await hashPerson(secret, `analytics:${userId}`)).replace(/^u_/, "a_");
+}
+
 const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/g;
 const PHONE = /(?:\+?\d[\s().-]*){10,}/g;
 const STREET =
